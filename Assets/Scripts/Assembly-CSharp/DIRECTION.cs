@@ -1,0 +1,19 @@
+public enum DIRECTION
+{
+	NONE = 0,
+	LEFT_UP = 1,
+	LEFT_DOWN = 2,
+	RIGHT_UP = 4,
+	RIGHT_DOWN = 8,
+	LEFT_ALL = 3,
+	UP_ALL = 5,
+	LEFT_UP_SYM = 9,
+	RIGHT_UP_SYM = 6,
+	DOWN_ALL = 10,
+	RIGHT_ALL = 12,
+	NON_LEFT_UP = 14,
+	NON_LEFT_DOWN = 13,
+	NON_RIGH_UP = 11,
+	NON_RIGH_DOWN = 7,
+	ALL = 15
+}

@@ -1,0 +1,16 @@
+/Library/
+/Temp/
+/Obj/
+/Logs/
+/Builds/
+/UserSettings/
+.vs/
+.idea/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.pfx
+*.pem
+*.dll
+.env*

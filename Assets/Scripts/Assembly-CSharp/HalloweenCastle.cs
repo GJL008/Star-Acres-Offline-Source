@@ -1,0 +1,243 @@
+using System;
+using UnityEngine;
+
+public class HalloweenCastle : DecopartsManager
+{
+	[Serializable]
+	public class Route
+	{
+		public string routeName;
+
+		public Action[] actions;
+
+		public int nextRoutes;
+
+		public bool returnRoute;
+
+		public bool disableHistory;
+
+		[NonSerialized]
+		public long lastUseTime;
+	}
+
+	[Serializable]
+	public class Action
+	{
+		public Vector3 point;
+
+		public ActionType type;
+
+		public Vector3 paramPoint;
+
+		public float paramFloat1;
+
+		public float paramFloat2;
+
+		public float randomPosition;
+
+		public GimikType gimik;
+	}
+
+	public enum ActionType
+	{
+		Walk = 1,
+		Run = 2,
+		Jump = 4,
+		LookAround = 8,
+		LookAt = 0x10,
+		OpenDoor = 0x20,
+		CloseDoor = 0x40,
+		Wait = 0x80,
+		Escape = 0x100,
+		Sleep = 0x200
+	}
+
+	public enum GimikType
+	{
+		None = 0,
+		Cat = 1,
+		Pumpkin = 2
+	}
+
+	public class RoutineParam
+	{
+		public Vector3 entryPoint;
+	}
+
+	[SerializeField]
+	public Vector3 entryPoint;
+
+	[SerializeField]
+	public Vector3 relayPoint;
+
+	[SerializeField]
+	public int relayRouteMask;
+
+	[SerializeField]
+	public Route[] routes;
+
+	[SerializeField]
+	public int exitParsent = 20;
+
+	[SerializeField]
+	private GameObject[] openDoorObjects;
+
+	[SerializeField]
+	private GameObject[] closeDoorObjects;
+
+	private int doorCount;
+
+	[SerializeField]
+	private GameObject[] gimikObject;
+
+	[SerializeField]
+	private AnimationClip[] astonishAnime;
+
+	[SerializeField]
+	private AnimationClip[] defaultAnime;
+
+	[SerializeField]
+	private float minAutoGimikAnimeInterval = 3f;
+
+	[SerializeField]
+	private float maxAutoGimikAnimeInterval = 8f;
+
+	private float autoGimikAnimeInterval;
+
+	[SerializeField]
+	private int capacity = 4;
+
+	private int catCount;
+
+	public override Vector3[] GetEntryPoints()
+	{
+		return new Vector3[1] { RevisionTurn(entryPoint) };
+	}
+
+	public override bool IsBusy()
+	{
+		return catCount != 0;
+	}
+
+	public override bool IsAllBusy()
+	{
+		return capacity <= catCount;
+	}
+
+	public override bool IsPlayingAnimation()
+	{
+		return false;
+	}
+
+	public override bool IsBusyByEntryPoint(int entryPointIndex)
+	{
+		return false;
+	}
+
+	public override bool IsAnimationEnable()
+	{
+		return catCount == 0;
+	}
+
+	protected override Param IsUsable(Character chara)
+	{
+		if (IsAllBusy())
+		{
+			return null;
+		}
+		Vector3 localPosition = chara.transform.localPosition;
+		Vector3 vector = TransformPoint(entryPoint);
+		if ((vector - localPosition).sqrMagnitude > 0.2f)
+		{
+			return null;
+		}
+		RoutineParam routineParam = new RoutineParam();
+		routineParam.entryPoint = vector;
+		return CreateParam(CharacterState.Decoparts_HalloweenCastle, routineParam);
+	}
+
+	private void Start()
+	{
+		_ResetDoorState();
+	}
+
+	protected override void Update()
+	{
+		base.Update();
+		if (!objManager.IsFixed())
+		{
+			_ResetDoorState();
+		}
+		else
+		{
+			_UpdateGimik();
+		}
+	}
+
+	private void _SetDoorObjects(bool open)
+	{
+		GameObject[] array = openDoorObjects;
+		foreach (GameObject gameObject in array)
+		{
+			gameObject.SetActive(open);
+		}
+		GameObject[] array2 = closeDoorObjects;
+		foreach (GameObject gameObject2 in array2)
+		{
+			gameObject2.SetActive(!open);
+		}
+	}
+
+	private void _ResetDoorState()
+	{
+		doorCount = 0;
+		_SetDoorObjects(false);
+	}
+
+	public void OpenDoor()
+	{
+		if (doorCount++ == 0)
+		{
+			_SetDoorObjects(true);
+		}
+	}
+
+	public void CloseDoor()
+	{
+		if (--doorCount == 0)
+		{
+			_SetDoorObjects(false);
+		}
+	}
+
+	public void PlayGimik(GimikType type)
+	{
+		int num = (int)(type - 1);
+		gimikObject[num].GetComponent<Animation>().Play(astonishAnime[num].name);
+	}
+
+	private void _UpdateGimik()
+	{
+		autoGimikAnimeInterval -= Time.deltaTime;
+		if (!(autoGimikAnimeInterval > 0f))
+		{
+			autoGimikAnimeInterval = UnityEngine.Random.Range(minAutoGimikAnimeInterval, maxAutoGimikAnimeInterval);
+			int num = UnityEngine.Random.Range(0, gimikObject.Length);
+			Animation component = gimikObject[num].GetComponent<Animation>();
+			if (component != null && !component.isPlaying)
+			{
+				component.Play(defaultAnime[num].name);
+			}
+		}
+	}
+
+	public void Assign()
+	{
+		catCount++;
+	}
+
+	public void Release()
+	{
+		catCount--;
+	}
+}

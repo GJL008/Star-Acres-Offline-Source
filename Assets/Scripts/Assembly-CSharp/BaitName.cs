@@ -1,0 +1,14 @@
+public enum BaitName
+{
+	NONE = -1,
+	FISHBAIT1 = 0,
+	FISHBAIT2 = 1,
+	FISHBAIT3 = 2,
+	FISHBAIT4 = 3,
+	FISHBAIT5 = 4,
+	FISHBAIT6 = 5,
+	FISHBAIT7 = 6,
+	FISHBAIT8 = 7,
+	FISHBAIT9 = 8,
+	FISHBAIT10 = 9
+}

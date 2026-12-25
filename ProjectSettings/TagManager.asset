@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!78 &1
+TagManager:
+  serializedVersion: 2
+  tags:
+  - GameObject
+  - UIObject
+  - UI
+  - Button
+  - Scroller
+  - Chara
+  - TransparentButton
+  - Sprite
+  - ScrollerButton
+  - NonAnimButton
+  - ShutterItemChild
+  - ShutterItem
+  - OrderChara
+  - WidthScroller
+  - FieldAnimal
+  - AreaCollider
+  - AreaObstacleCollider
+  - NonColorChange
+  - NonColorChangGameObject
+  layers:
+  - Default
+  - TransparentFX
+  - Ignore Raycast
+  - 
+  - Water
+  - UI
+  - 
+  - 
+  - Game
+  - Nyanko UI
+  - Character
+  - Scroll
+  - Opening
+  - Fish
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  - 
+  m_SortingLayers:
+  - name: Default
+    uniqueID: 0
+    locked: 0
