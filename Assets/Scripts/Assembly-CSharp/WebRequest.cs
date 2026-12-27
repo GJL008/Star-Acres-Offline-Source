@@ -219,93 +219,94 @@ public class WebRequest : MonoBehaviour
 		});
 	}
 
-	public void CheckRuby(string type, string amount, ItemList itemName = ItemList.NONE, bool skipAll = false)
+	// All existing shop, placement and confirmation callbacks run synchronously
+	// against the same local wallet. No connection or purchase receipt is needed.
+	public bool CheckRuby(string type, string amount, ItemList itemName = ItemList.NONE, bool skipAll = false)
 	{
 		m_VisibleConnectingPanel = false;
-		m_CheckingRubyFlag = false;
-		if (TouchController.sInstance != null) TouchController.sInstance.PurchaseRubyFailure();
-		if (UIController.sInstance == null) return;
-		var dialog = UIController.GetDialog<UseRubyDialog>("DialogUseRuby");
-		if (dialog != null) dialog.ResetDoubleTouch();
-		if (type == UseRubyType.buy_accessory.ToString())
-		{
-			var accessory = UIController.GetDialog<AccessorySpeechDialog>("DialogAccessorySpeech");
-			if (accessory != null) accessory.OnFailedCheckRuby();
-		}
-	}
+		UseRubyType kind;
+		if (m_CheckingRubyFlag || !Enum.TryParse(type, out kind) || kind == UseRubyType.NONE)
+			return false;
 
-	private UseRubyType ComvertUseRubyType(string type)
-	{
-		return (UseRubyType)(int)Enum.Parse(typeof(UseRubyType), type);
-	}
+		bool placement = kind == UseRubyType.shopitem_decoparts || kind == UseRubyType.extend_animalbox;
+		bool committed = false;
+		var panel = Singleton<DialogManager>.I.ForefrontPanel;
+		var accessory = panel as AccessorySpeechDialog;
+		m_CheckingRubyFlag = true;
+		try
+		{
+			int cost;
+			if (!int.TryParse(amount, out cost) || cost <= 0 || !SaveDataManager.GetLoadFinishFlag()
+				|| FriendIslandController.In() || PlayerController.sInstance == null || UIController.sInstance == null)
+				return false;
 
-	public void UpdateServerRuby(string type, string amount, ItemList itemName = ItemList.NONE)
-	{
-		string text = string.Empty;
-		if (itemName != ItemList.NONE)
-		{
-			text = GameString.GetJpString(itemName.ToString());
-			if (text == null)
+			System.Action grant;
+			if (placement)
 			{
-				text = "unknown";
+				if (TouchController.sInstance == null || itemName == ItemList.NONE
+					|| !TouchController.GetMovingModeFlag() || GameController.GetRubyPriceAfterFixed(itemName) != cost)
+					return false;
+				grant = TouchController.sInstance.PurchaseRubyResult;
 			}
-		}
-		m_VisibleConnectingPanel = UIController.sInstance.m_NetworkConnectPanel.activeSelf;
-		Singleton<HTTPRequest2>.I.RequestAPI("/gold/use", HTTP.MakePostParams2("type", type, "amount", amount, "itemname", text), (UseRubyModel result) =>
-		{
-			if (result.GetErrorCode() == ErrorCode.NON_ERROR)
+			else if (kind == UseRubyType.buy_accessory)
 			{
-				PlayerController.UpdateRuby(result.useRuby.my.gold);
+				if (accessory == null || itemName == ItemList.NONE || GameController.GetRubyPrice(itemName) != cost)
+					return false;
+				grant = accessory.OnSuccessCheckRuby;
 			}
-			UIController.GetDialog<UseRubyDialog>("DialogUseRuby").ResetDoubleTouch();
-		}, () =>
-		{
-			UIController.GetDialog<UseRubyDialog>("DialogUseRuby").ResetDoubleTouch();
-		});
-	}
+			else if (kind == UseRubyType.buy_animal || kind == UseRubyType.buy_fishingrod
+				|| (kind == UseRubyType.shortage_tools && itemName != ItemList.NONE))
+			{
+				var shop = panel as ShopDialog;
+				if (shop == null || !shop.CanBuyWithRubies(kind, itemName, cost)) return false;
+				grant = () => shop.UseRubyResult(itemName);
+			}
+			else
+			{
+				var dialog = panel as UseRubyDialog;
+				if (dialog == null || !dialog.CanSpend(kind, cost, skipAll)) return false;
+				grant = () => dialog.UseRubyResult(skipAll);
+			}
 
-	public void UseRuby(string type, string amount)
-	{
-		m_VisibleConnectingPanel = true;
-		if (!IsNetwork("Ruby"))
-		{
-			return;
+			int balance = PlayerController.GetRuby();
+			if (balance < cost)
+			{
+				UIController.OpenCautionDialog(CautionDialog.CautionType.SHORTAGE_RUBY,
+					new Dictionary<string, int> { { "LostRuby", cost - balance } });
+				return false;
+			}
+
+			// Debit before any callback that can trigger its own save or level reward.
+			PlayerController.sInstance.m_Ruby -= cost;
+			try
+			{
+				grant();
+				committed = true;
+			}
+			catch (Exception e)
+			{
+				PlayerController.sInstance.m_Ruby += cost;
+				Debug.LogException(e);
+				return false;
+			}
+			// SavePrepare cancels any new object being placed in continuous build mode.
+			AutoSave.SaveWhenNextFrame();
+			if (!TouchController.GetMovingModeFlag() && ObjectManager.m_MovingObject == null)
+			{
+				try { GameController.SaveAll(); }
+				catch (Exception e) { Debug.LogException(e); }
+			}
+			UIController.SetRuby(false);
+			return true;
 		}
-		Singleton<HTTPRequest2>.I.RequestAPI("/gold/use", HTTP.MakePostParams2("type", type, "amount", amount), (UseRubyModel result) =>
+		finally
 		{
-			switch (result.GetErrorCode())
-			{
-			case ErrorCode.NON_ERROR:
-				if (ComvertUseRubyType(type) == UseRubyType.shopitem_decoparts && !result.IsError())
-				{
-					TouchController.sInstance.PurchaseRubyResult();
-				}
-				else
-				{
-					UIController.GetDialog<UseRubyDialog>("DialogUseRuby").UseRubyResult();
-				}
-				AutoSave.SaveWhenNextFrame();
-				break;
-			case ErrorCode.ERR_GOLD_LACK_GOLD:
-			{
-				Dictionary<string, int> data = new Dictionary<string, int> { 
-				{
-					"LostRuby",
-					result.useRuby.useRubyCount - result.useRuby.my.gold
-				} };
-				UIController.OpenCautionDialog(CautionDialog.CautionType.SHORTAGE_RUBY, data);
-				break;
-			}
-			default:
-				PlayerController.UpdateRuby(-1, false);
-				UIController.OpenNetworkErrorDialog(result.error);
-				break;
-			}
-			UIController.GetDialog<UseRubyDialog>("DialogUseRuby").ResetDoubleTouch();
-		}, () =>
-		{
-			UIController.OpenNetworkErrorDialog();
-		});
+			m_CheckingRubyFlag = false;
+			if (!committed && placement && TouchController.sInstance != null)
+				TouchController.sInstance.PurchaseRubyFailure();
+			if (!committed && kind == UseRubyType.buy_accessory && accessory != null)
+				accessory.OnFailedCheckRuby();
+		}
 	}
 
 	public void GetUserData(Action<UserMyModel> successAct, Action failedAct, bool sound = false)

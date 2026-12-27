@@ -122,6 +122,8 @@ public class BootController : MonoBehaviour
 		NetWorkIcon.SetActive(false);
 		if (m_FriendButton != null) m_FriendButton.SetActive(false);
 		m_AgreementDialog.gameObject.SetActive(false);
+		LocalFarm.PrepareForLoad();
+        Application.targetFrameRate = LocalFarm.FrameRate;
 		m_IsFirstPlay = PrefsAccessor.GetFirstActive();
 		m_LoadingMeter.SetActive(false);
 		m_LoadingString.SetActive(false);

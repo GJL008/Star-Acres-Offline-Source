@@ -76,6 +76,7 @@ public class SaveDataManager : MonoBehaviour
         var items = data.user.itemcount;
         int n = data.field != null && data.field.map_id != null ? data.field.map_id.Count : 0;
         UnityEngine.Debug.Log("Offline " + op + " stage=" + stage + " lv=" + data.user.lv + " coins=" + data.user.money
+            + " rubies=" + data.user.rubies + " bread=" + (items != null && items.Length > (int)ItemList.BREAD ? items[(int)ItemList.BREAD] : 0)
             + " xp=" + data.user.exp + " grain=" + (items != null && items.Length > 0 ? items[0] : 0)
             + " eggs=" + (items != null && items.Length > (int)ItemList.EGG ? items[(int)ItemList.EGG] : 0) + " fields=" + n);
     }
@@ -166,6 +167,7 @@ public class SaveDataManager : MonoBehaviour
 		FisheryModel fisheryModel = new FisheryModel();
 		userModel.id = PlayerController.GetUserId();
 		userModel.lv = PlayerController.GetLevel();
+		userModel.rubies = PlayerController.GetRuby();
 		userModel.money = PlayerController.GetMoney();
 		userModel.all_use_money = PlayerController.GetAllUseMoney();
 		userModel.all_get_money = PlayerController.GetAllGetMoney();
@@ -652,6 +654,11 @@ public class SaveDataManager : MonoBehaviour
 		}
 		PlayerController.SetUserId(saveDataModel.user.id);
 		PlayerController.SetLevel(saveDataModel.user.lv);
+		if (saveDataModel.user.rubies < 0)
+		{
+			saveDataModel.user.rubies = PlayerController.StartingRubies(saveDataModel.user.lv);
+		}
+		PlayerController.UpdateRuby(saveDataModel.user.rubies, false);
 		int money = (FriendIslandController.In() ? FriendIslandController.GetMoneyFromMyIsland() : saveDataModel.user.money);
 		PlayerController.SetItemCount(saveDataModel.user.itemcount);
 		PlayerController.SetMoney(money);
@@ -1346,6 +1353,7 @@ public class SaveDataManager : MonoBehaviour
 		userModel.id = -1;
 		userModel.lv = 1;
 		userModel.money = 500;
+		userModel.rubies = PlayerController.StartingRubies(userModel.lv);
 		userModel.name = string.Empty;
 		userModel.exp = 0;
 		userModel.next_exp = 0;

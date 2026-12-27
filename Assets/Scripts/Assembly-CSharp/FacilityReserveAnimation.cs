@@ -20,7 +20,8 @@ public class FacilityReserveAnimation : MonoBehaviour
 
 	private void Start()
 	{
-		m_OpenedPosition = base.transform.localPosition;
+		// Move the entire queue, including both rows and their hit targets.
+		m_OpenedPosition = base.transform.localPosition + Vector3.up * 20f;
 		m_ClosedPosition = new Vector3(m_OpenedPosition.x, m_OpenedPosition.y - 180f, m_OpenedPosition.z);
 	}
 
@@ -56,6 +57,8 @@ public class FacilityReserveAnimation : MonoBehaviour
 
 	public void Close()
 	{
+		m_UIState = UIState.CLOSE;
+		m_DeltaTime = 0f;
 		base.transform.localPosition = m_ClosedPosition;
 	}
 }

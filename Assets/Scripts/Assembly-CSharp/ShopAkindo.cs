@@ -26,8 +26,6 @@ public class ShopAkindo : ShopIconHelper
 
 	private Mesh m_DynamicMesh;
 
-	private Mesh m_StaticMesh;
-
 	public TextMeshHelper m_OptionInvolvedWithCatText;
 
 	public GameObject m_OptionInvolvedWithCat;
@@ -145,8 +143,35 @@ public class ShopAkindo : ShopIconHelper
 
 	public List<exSpriteBorder> m_OptionBgList;
 
-	private void Start()
+	private void SetShopIcon(ItemList item, ItemList icon, float size)
 	{
+		m_IconTexture.gameObject.SetActive(true);
+		m_IconTexture.dynamicAtlasAutoLoad = false;
+		m_IconTexture.loadAsync = true;
+		m_IconTexture.CancelLoad();
+		SpriteUtility.SetItemSprite(m_IconTexture, icon);
+		m_IconTexture.color = Color.white;
+		GameController.ColorVariationDeco(item, m_IconTexture);
+		float side = Mathf.Max(1f, Mathf.Max(m_IconTexture.width, m_IconTexture.height));
+		m_IconTexture.scale = Vector2.one * (size / side);
+
+		// The offline item atlas is static. Replacing its mesh with an empty
+		// streaming mesh would hide the crop even after the texture is ready.
+		bool dynamicAtlas = m_IconTexture.atlas != null && m_IconTexture.atlas.dynamic;
+		m_IconTexture.enabled = !dynamicAtlas;
+		m_IconTexture.GetComponent<Renderer>().enabled = !dynamicAtlas;
+		if (dynamicAtlas)
+		{
+			if (m_DynamicMesh == null) m_DynamicMesh = new Mesh();
+			m_IconTexture.meshFilter.mesh = m_DynamicMesh;
+			m_IconTexture.LoadDynamicSprite(ResourceLoader.PRIORITY.MAX);
+			m_IconTexture.SetDynamicSpritePriority(ResourceLoader.PRIORITY.MAX);
+		}
+		else if (m_IconTexture.atlas != null)
+		{
+			m_IconTexture.Commit();
+			m_IconTexture.OnPreRender();
+		}
 	}
 
 	public void SetUI(ItemList item, AkindoShopType type)
@@ -222,29 +247,7 @@ public class ShopAkindo : ShopIconHelper
 				item2 = ItemList.PICKAX;
 				break;
 			}
-			m_IconTexture.dynamicAtlasAutoLoad = false;
-			m_IconTexture.loadAsync = true;
-			m_IconTexture.CancelLoad();
-			SpriteUtility.SetItemSprite(m_IconTexture, item2);
-			m_IconTexture.color = Color.white;
-			GameController.ColorVariationDeco(item, m_IconTexture);
-			m_IconTexture.LoadDynamicSprite(ResourceLoader.PRIORITY.MAX);
-			m_IconTexture.SetDynamicSpritePriority(ResourceLoader.PRIORITY.MAX);
-			m_IconTexture.GetComponent<Renderer>().enabled = false;
-			m_IconTexture.enabled = false;
-			if (m_IconTexture.atlas != null)
-			{
-				if (m_DynamicMesh == null)
-				{
-					m_DynamicMesh = new Mesh();
-				}
-				m_IconTexture.meshFilter.mesh = m_DynamicMesh;
-			}
-			float num = 0f;
-			float num2 = 0f;
-			num = ((!(m_IconTexture.width - m_IconTexture.height < 0f)) ? m_IconTexture.width : m_IconTexture.height);
-			num2 = 180f / num;
-			m_IconTexture.scale = new Vector2(num2, num2);
+			SetShopIcon(item, item2, 180f);
 			switch (item)
 			{
 			case ItemList.REDLEAVESPOND:
@@ -349,37 +352,14 @@ public class ShopAkindo : ShopIconHelper
 			m_BuyButton.SetActive(true);
 			m_BuyButton.transform.localPosition = m_ButtonPosition[(int)type];
 			m_NotBuyButton.SetActive(false);
-			m_PriceText.gameObject.SetActive(true);
-			m_Price = GameController.GetCoinPrice(item);
-			m_PriceText.SetText(m_Price.ToString());
-			m_NameText.SetTextByKeyString(itemList.Param[(int)item].ObjectName.ToString(), true, string.Empty);
-			m_NameText.transform.localPosition = new Vector3(0f, 115f, -2f);
-			m_IconTexture.dynamicAtlasAutoLoad = false;
-			m_IconTexture.loadAsync = true;
-			m_IconTexture.gameObject.SetActive(true);
-			m_IconTexture.color = Color.white;
-			SpriteUtility.SetSpriteFromName(m_PriceIcon, "IconAtlasCoin");
-			m_PriceIcon.scale = new Vector2(1f, 1f);
+			m_Price = 0;
+			m_PriceIcon.gameObject.SetActive(false);
+			m_PriceText.gameObject.SetActive(false);
+			m_NameText.SetText(GameString.GetString(item.ToString()) + " x" + ShopDialog.SeedPackSize);
+			m_NameText.transform.localPosition = new Vector3(0f, 128f, -2f);
+			m_IconTexture.transform.localPosition = new Vector3(0f, -18f, -2f);
 			m_ExtendShopIcon.gameObject.SetActive(false);
-			m_IconTexture.CancelLoad();
-			SpriteUtility.SetItemSprite(m_IconTexture, item);
-			m_IconTexture.LoadDynamicSprite(ResourceLoader.PRIORITY.MAX);
-			m_IconTexture.SetDynamicSpritePriority(ResourceLoader.PRIORITY.MAX);
-			m_IconTexture.GetComponent<Renderer>().enabled = false;
-			m_IconTexture.enabled = false;
-			if (m_IconTexture.atlas != null)
-			{
-				if (m_DynamicMesh == null)
-				{
-					m_DynamicMesh = new Mesh();
-				}
-				m_IconTexture.meshFilter.mesh = m_DynamicMesh;
-			}
-			float num3 = 0f;
-			float num4 = 0f;
-			num3 = ((!(m_IconTexture.width - m_IconTexture.height < 0f)) ? m_IconTexture.width : m_IconTexture.height);
-			num4 = 180f / num3;
-			m_IconTexture.scale = new Vector2(num4, num4);
+			SetShopIcon(item, item, 166f);
 			ItemIconOptionCheck(m_ItemOptions, m_IconTexture, item, this);
 			for (int j = 0; j < m_ItemOptions.Length; j++)
 			{
@@ -507,21 +487,14 @@ public class ShopAkindo : ShopIconHelper
 		{
 			m_PriceIcon.meshFilter.mesh = new Mesh();
 		}
-		if (m_IconTexture != null)
+		if (m_IconTexture != null && m_IconTexture.atlas != null)
 		{
-			if (m_IconTexture.IsLoadComplete() && DynamicSpriteManager.NotifyBlitComplete(m_IconTexture))
-			{
-				if (m_IconTexture.GetComponent<Renderer>().enabled)
-				{
-					m_IconTexture.enabled = true;
-				}
-				m_IconTexture.GetComponent<Renderer>().enabled = true;
-				m_IconTexture.OnPreRender();
-			}
-			if (m_IconTexture.atlas != null && !m_IconTexture.atlas.dynamic)
+			bool streaming = m_IconTexture.atlas.dynamic;
+			if (!streaming || (m_IconTexture.IsLoadComplete() && DynamicSpriteManager.NotifyBlitComplete(m_IconTexture)))
 			{
 				m_IconTexture.enabled = true;
-				m_IconTexture.Commit();
+				m_IconTexture.GetComponent<Renderer>().enabled = true;
+				if (!streaming) m_IconTexture.Commit();
 				m_IconTexture.OnPreRender();
 			}
 		}

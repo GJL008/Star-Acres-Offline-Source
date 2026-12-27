@@ -305,7 +305,7 @@ public class GameController : MonoBehaviour
 	private void Awake()
 	{
 		sInstance = this;
-		Application.targetFrameRate = 30;
+		Application.targetFrameRate = LocalFarm.FrameRate;
 		m_Screen = new Vector2(Screen.width, Screen.height);
 		_InitializeItemTable();
 		m_ItemPriceList = new Dictionary<ItemList, ItemPriceList.InnerClass>();
@@ -1928,8 +1928,7 @@ public class GameController : MonoBehaviour
 	{
 		WebRequest.m_CheckingRubyFlag = false;
 		SaveAll();
-		PlayerPrefs.Save();
-		long diffTime = GetDiffTime(m_ResumeTime);
+		LocalFarm.Checkpoint(true);
 
 	}
 
@@ -1946,6 +1945,7 @@ public class GameController : MonoBehaviour
 		SaveDataModel result = SaveDataManager.Save();
 		PlayerPrefs.Save();
 		SaveDataManager.ReportProgress("save", result);
+		LocalFarm.Checkpoint(false);
 		return result;
 	}
 
@@ -3682,31 +3682,26 @@ public class GameController : MonoBehaviour
 		PlayerController.ColorVariationDecoAddUpDate();
 		for (int i = 0; i <= PlayerController.GetLevel(); i++)
 		{
-			if (levelController.Param[i].LevelUnLockItem_0 != ItemList.NONE && itemList.Param[(int)levelController.Param[i].LevelUnLockItem_0].ShopType != ShopType.NONE && FunctionController.I.IsFunctionUnlocked(itemList.Param[(int)levelController.Param[i].LevelUnLockItem_0].FunctionType) && PlayerController.AddShopLineItemList(levelController.Param[i].LevelUnLockItem_0))
-			{
-				PlayerController.AddItemCount(levelController.Param[i].LevelUnLockItem_0, levelController.Param[i].LevelUnLockItemCount_0);
-			}
-			if (levelController.Param[i].LevelUnLockItem_1 != ItemList.NONE && itemList.Param[(int)levelController.Param[i].LevelUnLockItem_1].ShopType != ShopType.NONE && FunctionController.I.IsFunctionUnlocked(itemList.Param[(int)levelController.Param[i].LevelUnLockItem_1].FunctionType) && PlayerController.AddShopLineItemList(levelController.Param[i].LevelUnLockItem_1))
-			{
-				PlayerController.AddItemCount(levelController.Param[i].LevelUnLockItem_1, levelController.Param[i].LevelUnLockItemCount_1);
-			}
-			if (levelController.Param[i].LevelUnLockItem_2 != ItemList.NONE && itemList.Param[(int)levelController.Param[i].LevelUnLockItem_2].ShopType != ShopType.NONE && FunctionController.I.IsFunctionUnlocked(itemList.Param[(int)levelController.Param[i].LevelUnLockItem_2].FunctionType) && PlayerController.AddShopLineItemList(levelController.Param[i].LevelUnLockItem_2))
-			{
-				PlayerController.AddItemCount(levelController.Param[i].LevelUnLockItem_2, levelController.Param[i].LevelUnLockItemCount_2);
-			}
-			if (levelController.Param[i].LevelUnLockItem_3 != ItemList.NONE && itemList.Param[(int)levelController.Param[i].LevelUnLockItem_3].ShopType != ShopType.NONE && FunctionController.I.IsFunctionUnlocked(itemList.Param[(int)levelController.Param[i].LevelUnLockItem_3].FunctionType) && PlayerController.AddShopLineItemList(levelController.Param[i].LevelUnLockItem_3))
-			{
-				PlayerController.AddItemCount(levelController.Param[i].LevelUnLockItem_3, levelController.Param[i].LevelUnLockItemCount_3);
-			}
-			if (levelController.Param[i].LevelUnLockItem_4 != ItemList.NONE && itemList.Param[(int)levelController.Param[i].LevelUnLockItem_4].ShopType != ShopType.NONE && FunctionController.I.IsFunctionUnlocked(itemList.Param[(int)levelController.Param[i].LevelUnLockItem_4].FunctionType) && PlayerController.AddShopLineItemList(levelController.Param[i].LevelUnLockItem_4))
-			{
-				PlayerController.AddItemCount(levelController.Param[i].LevelUnLockItem_4, levelController.Param[i].LevelUnLockItemCount_4);
-			}
-			if (levelController.Param[i].LevelUnLockItem_5 != ItemList.NONE && itemList.Param[(int)levelController.Param[i].LevelUnLockItem_5].ShopType != ShopType.NONE && FunctionController.I.IsFunctionUnlocked(itemList.Param[(int)levelController.Param[i].LevelUnLockItem_5].FunctionType) && PlayerController.AddShopLineItemList(levelController.Param[i].LevelUnLockItem_5))
-			{
-				PlayerController.AddItemCount(levelController.Param[i].LevelUnLockItem_5, levelController.Param[i].LevelUnLockItemCount_5);
-			}
+			var row = levelController.Param[i];
+			RestoreShopUnlock(itemList, row.LevelUnLockItem_0, row.LevelUnLockItemCount_0);
+			RestoreShopUnlock(itemList, row.LevelUnLockItem_1, row.LevelUnLockItemCount_1);
+			RestoreShopUnlock(itemList, row.LevelUnLockItem_2, row.LevelUnLockItemCount_2);
+			RestoreShopUnlock(itemList, row.LevelUnLockItem_3, row.LevelUnLockItemCount_3);
+			RestoreShopUnlock(itemList, row.LevelUnLockItem_4, row.LevelUnLockItemCount_4);
+			RestoreShopUnlock(itemList, row.LevelUnLockItem_5, row.LevelUnLockItemCount_5);
 		}
+	}
+
+	private static void RestoreShopUnlock(ItemListParam items, ItemList item, int amount)
+	{
+		if ((int)item < 0 || (int)item >= items.Param.Length) return;
+		var data = items.Param[(int)item];
+		if (data.ShopType == ShopType.NONE || !FunctionController.I.IsFunctionUnlocked(data.FunctionType)) return;
+		if (!PlayerController.AddShopLineItemList(item)) return;
+		// Level-up grants seeds directly without adding a shop line.
+		// Rebuilding that line must not award the seeds again after loading.
+		if (data.ShopType != ShopType.CROP && amount > 0)
+			PlayerController.AddItemCount(item, amount);
 	}
 
 	private void _ManageFriendAtlas()

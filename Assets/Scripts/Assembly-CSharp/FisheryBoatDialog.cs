@@ -40,7 +40,9 @@ public class FisheryBoatDialog : MonoBehaviour
 		{
 			if (_sInstance == null)
 			{
-				_sInstance = GameObject.Find("UI").transform.Find("FisheryPopup").GetComponent<FisheryBoatDialog>();
+				var ui = UIController.sInstance;
+                if (ui != null && ui.m_FisheryPopUp != null)
+                    _sInstance = ui.m_FisheryPopUp.GetComponent<FisheryBoatDialog>();
 			}
 			return _sInstance;
 		}

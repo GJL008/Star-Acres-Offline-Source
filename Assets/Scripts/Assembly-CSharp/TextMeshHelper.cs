@@ -72,9 +72,24 @@ public class TextMeshHelper : MonoBehaviour
 		m_IsFinished = false;
 	}
 
-	private void Start()
-	{
-		m_TextMesh = GetComponent<TextMesh>();
+	// These restored bitmap fonts already have their own glyph sizes. Imported
+    // overrides trigger Unity warnings on every color, timer and outline update.
+    private void Awake()
+    {
+        m_TextMesh = GetComponent<TextMesh>();
+        NormalizeFont(m_TextMesh);
+    }
+
+    private static void NormalizeFont(TextMesh label)
+    {
+        if (label == null || label.font == null || label.font.dynamic) return;
+        if (label.fontSize != 0) label.fontSize = 0;
+        if (label.fontStyle != FontStyle.Normal) label.fontStyle = FontStyle.Normal;
+    }
+
+    private void Start()
+    {
+        m_TextMesh = GetComponent<TextMesh>();
 		m_baseCharacterSize = m_TextMesh.characterSize;
 		if (m_TextMesh != null)
 		{
@@ -235,9 +250,12 @@ public class TextMeshHelper : MonoBehaviour
 		{
 			text = AutoLineFeed(text);
 		}
-		TextMesh component = GetComponent<TextMesh>();
-		component.color = Color;
-		component.text = text;
+		TextMesh component = m_TextMesh != null ? m_TextMesh : GetComponent<TextMesh>();
+        if (component == null) return;
+        if (m_TextMesh == null) { m_TextMesh = component; NormalizeFont(component); }
+        if (component.color != Color) component.color = Color;
+        if (component.text != text) component.text = text;
+        string plain = IsShadow || IsOutline ? RemoveColorTagText(text ?? string.Empty) : text;
 		if (IsShadow)
 		{
 			if (base.transform.Find("Shadow") == null)
@@ -248,11 +266,11 @@ public class TextMeshHelper : MonoBehaviour
 				m_ShadowTextMesh.transform.localScale = Vector3.one;
 				TextMesh component2 = GetComponent<TextMesh>();
 				TextMesh textMesh = m_ShadowTextMesh.AddComponent<TextMesh>();
-				textMesh.text = RemoveColorTagText(text);
-				textMesh.font = component2.font;
-				textMesh.fontSize = component2.fontSize;
+				textMesh.text = plain;
+				if (textMesh.font != component2.font) textMesh.font = component2.font;
+				if (component2.font != null && component2.font.dynamic) textMesh.fontSize = component2.fontSize;
 				textMesh.characterSize = component2.characterSize;
-				textMesh.GetComponent<Renderer>().material = component2.font.material;
+				textMesh.GetComponent<Renderer>().sharedMaterial = component2.font.material;
 				textMesh.anchor = component2.anchor;
 				textMesh.alignment = component2.alignment;
 				textMesh.color = ShadowColor;
@@ -269,11 +287,11 @@ public class TextMeshHelper : MonoBehaviour
 				TextMesh component4 = m_ShadowTextMesh.GetComponent<TextMesh>();
 				if (component4 != null)
 				{
-					component4.text = RemoveColorTagText(text);
-					component4.font = component3.font;
-					component4.fontSize = component3.fontSize;
+					component4.text = plain;
+					if (component4.font != component3.font) component4.font = component3.font;
+					if (component3.font != null && component3.font.dynamic) component4.fontSize = component3.fontSize;
 					component4.characterSize = component3.characterSize;
-					component4.GetComponent<Renderer>().material = component3.font.material;
+					component4.GetComponent<Renderer>().sharedMaterial = component3.font.material;
 					component4.anchor = component3.anchor;
 					component4.alignment = component3.alignment;
 					component4.color = ShadowColor;
@@ -307,11 +325,11 @@ public class TextMeshHelper : MonoBehaviour
 					m_OutlineTextMesh[i].transform.localScale = Vector3.one;
 					m_OutlineTextMesh[i].transform.localEulerAngles = Vector3.zero;
 					TextMesh textMesh2 = m_OutlineTextMesh[i].AddComponent<TextMesh>();
-					textMesh2.text = RemoveColorTagText(text);
-					textMesh2.font = component5.font;
-					textMesh2.fontSize = component5.fontSize;
+					textMesh2.text = plain;
+					if (textMesh2.font != component5.font) textMesh2.font = component5.font;
+					if (component5.font != null && component5.font.dynamic) textMesh2.fontSize = component5.fontSize;
 					textMesh2.characterSize = component5.characterSize;
-					textMesh2.GetComponent<Renderer>().material = component5.font.material;
+					textMesh2.GetComponent<Renderer>().sharedMaterial = component5.font.material;
 					textMesh2.anchor = component5.anchor;
 					textMesh2.alignment = component5.alignment;
 					textMesh2.color = OutlineColor;
@@ -339,11 +357,11 @@ public class TextMeshHelper : MonoBehaviour
 		foreach (Transform item in m_OutlineList.transform)
 		{
 			TextMesh component7 = item.GetComponent<TextMesh>();
-			component7.text = RemoveColorTagText(text);
-			component7.font = component6.font;
-			component7.fontSize = component6.fontSize;
+			component7.text = plain;
+			if (component7.font != component6.font) component7.font = component6.font;
+			if (component6.font != null && component6.font.dynamic) component7.fontSize = component6.fontSize;
 			component7.characterSize = component6.characterSize;
-			component7.GetComponent<Renderer>().material = component6.font.material;
+			component7.GetComponent<Renderer>().sharedMaterial = component6.font.material;
 			component7.anchor = component6.anchor;
 			component7.alignment = component6.alignment;
 			component7.color = OutlineColor;

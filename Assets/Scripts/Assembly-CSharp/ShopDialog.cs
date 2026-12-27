@@ -629,7 +629,8 @@ public class ShopDialog : DialogBase
 
 	private bool m_AkindoSpeechFlag;
 
-	private ItemList m_LostItem;
+	internal const int SeedPackSize = 3;
+	private ItemList m_LostItem = ItemList.NONE;
 
 	private HashSet<ItemList> m_soldOutItemList = new HashSet<ItemList>();
 
@@ -913,7 +914,10 @@ public class ShopDialog : DialogBase
 		ItemListParam itemList = GameController.sInstance.m_ItemList;
 		for (int i = 0; i < itemList.Param.Length; i++)
 		{
-			if (GameController.GetFieldItemCount(itemList.Param[i].ObjectName) == 0 && PlayerController.GetItemCount(itemList.Param[i].ObjectName) == 0 && itemList.Param[i].ShopType == ShopType.CROP && itemList.Param[i].IsSiloItem && itemList.Param[i].UnLockLevel <= PlayerController.GetDummyLevel() && itemList.Param[i].UnLockLevel < num)
+			var crop = itemList.Param[i];
+			if (crop.ShopType == ShopType.CROP && crop.IsSiloItem && crop.UnLockLevel < num
+				&& crop.UnLockLevel <= PlayerController.GetDummyLevel()
+				&& PlayerController.GetItemCount(crop.ObjectName) == 0 && GameController.GetFieldItemCount(crop.ObjectName) == 0)
 			{
 				m_LostItem = itemList.Param[i].ObjectName;
 				num = itemList.Param[i].UnLockLevel;
@@ -921,6 +925,7 @@ public class ShopDialog : DialogBase
 		}
 		if (m_LostItem != ItemList.NONE)
 		{
+			m_SelectItem = ItemList.NONE;
 			m_AkindoSpeech.gameObject.SetActive(true);
 			m_AkindoSpeechFlag = true;
 			switch (m_LostItem)
@@ -990,7 +995,6 @@ public class ShopDialog : DialogBase
 		ItemList itemList2 = ItemList.NONE;
 		bool flag = false;
 		m_PurchaseFlag = false;
-		UseRubyDialog dialog = UIController.GetDialog<UseRubyDialog>("DialogUseRuby");
 		switch (iButton.name)
 		{
 		case "CatParent":
@@ -1024,6 +1028,7 @@ public class ShopDialog : DialogBase
 			{
 				itemList3 = m_LostItem;
 			}
+			if (itemList3 == ItemList.NONE || !m_AkindoSpeechFlag || GetState() != PanelState.OPENED) return;
 			switch (itemList3.ToString())
 			{
 			case "NYANKO":
@@ -1073,75 +1078,14 @@ public class ShopDialog : DialogBase
 			case "BEE":
 			case "COW":
 			case "PIG":
-				if (dialog.m_IsPushOkButton)
-				{
-					return;
-				}
 				PurchaseAnimal(itemList3.ToString());
 				break;
 			case "AX":
-				if (dialog.m_IsPushOkButton)
-				{
-					return;
-				}
-				if (dialog != null)
-				{
-					dialog.m_IsPushOkButton = true;
-					dialog.m_TargetItemList.Clear();
-					dialog.m_TargetItemList.Add(ItemList.AX);
-					dialog.m_ToolCount = 1;
-					dialog.m_UseRubyType = UseRubyType.shortage_tools;
-					int rubyPrice4 = GameController.GetRubyPrice(itemList3);
-					WebRequest.sInstance.CheckRuby(UseRubyType.shortage_tools.ToString(), rubyPrice4.ToString(), ItemList.AX);
-				}
-				break;
 			case "PICKAX":
-				if (dialog.m_IsPushOkButton)
-				{
-					return;
-				}
-				if (dialog != null)
-				{
-					dialog.m_IsPushOkButton = true;
-					dialog.m_TargetItemList.Clear();
-					dialog.m_TargetItemList.Add(ItemList.PICKAX);
-					dialog.m_ToolCount = 1;
-					dialog.m_UseRubyType = UseRubyType.shortage_tools;
-					int rubyPrice = GameController.GetRubyPrice(itemList3);
-					WebRequest.sInstance.CheckRuby(UseRubyType.shortage_tools.ToString(), rubyPrice.ToString(), ItemList.PICKAX);
-				}
-				break;
 			case "AX10":
-				if (dialog.m_IsPushOkButton)
-				{
-					return;
-				}
-				if (dialog != null)
-				{
-					dialog.m_IsPushOkButton = true;
-					dialog.m_TargetItemList.Clear();
-					dialog.m_TargetItemList.Add(ItemList.AX);
-					dialog.m_ToolCount = 10;
-					dialog.m_UseRubyType = UseRubyType.shortage_tools;
-					int rubyPrice2 = GameController.GetRubyPrice(itemList3);
-					WebRequest.sInstance.CheckRuby(UseRubyType.shortage_tools.ToString(), rubyPrice2.ToString(), ItemList.AX10);
-				}
-				break;
 			case "PICKAX10":
-				if (dialog.m_IsPushOkButton)
-				{
-					return;
-				}
-				if (dialog != null)
-				{
-					dialog.m_IsPushOkButton = true;
-					dialog.m_TargetItemList.Clear();
-					dialog.m_TargetItemList.Add(ItemList.PICKAX);
-					dialog.m_ToolCount = 10;
-					dialog.m_UseRubyType = UseRubyType.shortage_tools;
-					int rubyPrice3 = GameController.GetRubyPrice(itemList3);
-					WebRequest.sInstance.CheckRuby(UseRubyType.shortage_tools.ToString(), rubyPrice3.ToString(), ItemList.PICKAX10);
-				}
+				WebRequest.sInstance.CheckRuby(UseRubyType.shortage_tools.ToString(),
+					GameController.GetRubyPrice(itemList3).ToString(), itemList3);
 				break;
 			default:
 			{
@@ -1149,15 +1093,21 @@ public class ShopDialog : DialogBase
 				Debug.Log("This Item's ShopType: " + itemList.Param[(int)itemList3].ShopType);
 				if (itemList.Param[(int)itemList3].IsSiloItem)
 				{
-					if (PlayerController.AddMoney(-coinPrice))
+					// The merchant offers a seed pack only after the last seed and crop are gone.
+					if (itemList3 != m_LostItem || coinPrice < 0 || PlayerController.GetItemCount(itemList3) != 0
+						|| GameController.GetFieldItemCount(itemList3) != 0)
 					{
-						PlayerController.AddDummyMoney(-coinPrice);
-						if (coinPrice != 0)
-						{
-							WebRequest.sInstance.sendUseMoneyActionLog(coinPrice, itemList3.ToString());
-						}
-						PlayerController.AddItemCount(itemList3, 3);
-						for (int i = 0; i < 3; i++)
+						AkindoSpeechOff();
+						return;
+					}
+					if (coinPrice == 0 || PlayerController.AddMoney(-coinPrice))
+					{
+						m_LostItem = ItemList.NONE;
+						m_PurchaseFlag = true;
+						PlayerController.AddItemCount(itemList3, SeedPackSize);
+						AutoSave.SaveWhenNextFrame();
+						if (coinPrice > 0) PlayerController.AddDummyMoney(-coinPrice);
+						for (int i = 0; i < SeedPackSize; i++)
 						{
 							GameObject gameObject = UnityEngine.Object.Instantiate(m_GetItem);
 							gameObject.transform.parent = UIController.sInstance.m_ShutterIcon;
@@ -1166,7 +1116,6 @@ public class ShopDialog : DialogBase
 							float num2 = UnityEngine.Random.Range(-100f, 100f);
 							gameObject.transform.localPosition = new Vector3(gameObject.transform.localPosition.x + num, gameObject.transform.localPosition.y + num2, 1f * (float)i);
 							gameObject.GetComponent<UIGetItemAnimation>().SetItemSprite(itemList3);
-							m_PurchaseFlag = true;
 						}
 						EL_Singleton<SoundManager>.GetInstance().Play(SoundManager.SE.Casher);
 						UIController.CloseDialog(base.name);
@@ -1315,6 +1264,14 @@ public class ShopDialog : DialogBase
 			ItemListParam.PriceParam price = GameController.sInstance.m_ItemList.GetPrice(m_SelectItem);
 			if (price.isRuby)
 			{
+				m_BuyButtonTouchFlag = false;
+				if (WebRequest.sInstance.CheckRuby(UseRubyType.buy_fishingrod.ToString(), price.count.ToString(), m_SelectItem))
+				{
+					base.transform.Find("FisheryBoatShopSpeech").gameObject.SetActive(false);
+					GameCamera.InstantMove(FisheryController.sInstance.GetUsingBoatObject().transform.position, 10f);
+					UIController.CloseDialog(base.name);
+					FisheryController.sInstance.ChangeUsingBoat();
+				}
 				break;
 			}
 			if (PlayerController.AddMoney(-price.count))
@@ -1520,6 +1477,31 @@ public class ShopDialog : DialogBase
 		PlayerController.RemoveNewShopItemList(itemList);
 	}
 
+	internal bool CanBuyWithRubies(UseRubyType kind, ItemList item, int cost)
+	{
+		if (item == ItemList.NONE || (m_SelectItem != item && !(m_SelectItem == ItemList.NONE && item == m_LostItem)))
+			return false;
+		if (kind == UseRubyType.buy_animal)
+			return (item == ItemList.CHICKEN || item == ItemList.BEE || item == ItemList.COW || item == ItemList.PIG)
+				&& GameController.GetRubyPrice(item) == cost;
+		if (kind == UseRubyType.shortage_tools)
+			return (item == ItemList.AX || item == ItemList.AX10 || item == ItemList.PICKAX || item == ItemList.PICKAX10)
+				&& GameController.GetRubyPrice(item) == cost;
+
+		var price = GameController.sInstance.m_ItemList.GetPrice(item);
+		if (!price.isRuby || price.count != cost) return false;
+		switch (GameController.sInstance.m_ItemList.Param[(int)item].ShopType)
+		{
+		case ShopType.FISHINGROD:
+			return !FishingController.GetRodBuyStatus(item.ToString());
+		case ShopType.FISHERYBOAT:
+			return !FisheryController.GetBoatBuyStatus(item.ToString())
+				&& FisheryManager.sInstance.m_FisheryState == FisheryManager.FisheryState.NONE;
+		default:
+			return false;
+		}
+	}
+
 	public void UseRubyResult(ItemList itemList)
 	{
 		switch (itemList)
@@ -1529,27 +1511,27 @@ public class ShopDialog : DialogBase
 		case ItemList.COW:
 		case ItemList.PIG:
 			GameController.sInstance.ActivateAnimal(itemList);
-			UIController.CloseDialog(base.name);
-			m_PurchaseFlag = true;
 			break;
-		}
-		ItemListParam.InnerClass item;
-		if (GameController.TryGetItemByName(itemList.ToString(), out item) && item.ShopType == ShopType.FISHINGROD)
-		{
-			FishingController.BuyRod(itemList.ToString());
+		case ItemList.AX:
+		case ItemList.AX10:
+			PlayerController.AddItemCount(ItemList.AX, itemList == ItemList.AX10 ? 10 : 1);
+			break;
+		case ItemList.PICKAX:
+		case ItemList.PICKAX10:
+			PlayerController.AddItemCount(ItemList.PICKAX, itemList == ItemList.PICKAX10 ? 10 : 1);
+			break;
+		default:
+			bool rod = GameController.sInstance.m_ItemList.Param[(int)itemList].ShopType == ShopType.FISHINGROD;
+			if (rod) FishingController.BuyRod(itemList.ToString());
+			else FisheryController.BuyBoat(itemList.ToString());
 			m_BuyButtonTouchFlag = false;
-			m_SelectedItemManager.SoldOut();
+			if (m_SelectedItemManager != null) m_SelectedItemManager.SoldOut();
 			m_SelectedItemManager = null;
-			UIController.OpenGetFishingRodDialog(itemList);
+			if (rod) UIController.OpenGetFishingRodDialog(itemList);
+			return;
 		}
-		ItemListParam.InnerClass item2;
-		if (GameController.TryGetItemByName(itemList.ToString(), out item2) && item2.ShopType == ShopType.FISHERYBOAT)
-		{
-			FisheryController.BuyBoat(itemList.ToString());
-			m_BuyButtonTouchFlag = false;
-			m_SelectedItemManager.SoldOut();
-			m_SelectedItemManager = null;
-		}
+		m_PurchaseFlag = true;
+		UIController.CloseDialog(base.name);
 	}
 
 	private void ShopLineItemCountCheck()

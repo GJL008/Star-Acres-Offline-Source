@@ -44,6 +44,7 @@ public class OnOffButton : MonoBehaviour
 
 	public void SetButtonType(ButtonType type)
 	{
+		if (m_Icon == null || m_Icon.atlas == null) return;
 		int num = 0;
 		switch (type)
 		{
@@ -65,7 +66,7 @@ public class OnOffButton : MonoBehaviour
 		case ButtonType.SECURITY:
 			return;
 		}
-		if (type != ButtonType.NONE || type != ButtonType.SECURITY || type != ButtonType.STOPPER)
+		if (num >= 0)
 		{
 			m_Icon.SetSprite(m_Icon.atlas, num);
 			m_Icon.Commit();

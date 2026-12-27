@@ -71,6 +71,8 @@ public class UseRubyDialog : DialogBase
 
 	private int m_RubyCount;
 
+	private ItemList m_ConfirmedRecipe = ItemList.NONE;
+
 	private bool m_GrowMeterFlag;
 
 	public GameObject m_ShortageItemSprites;
@@ -115,19 +117,34 @@ public class UseRubyDialog : DialogBase
 
 	private void FixedUpdate()
 	{
-		if (m_UISprite != null && m_UISprite.IsLoadComplete() && m_UISprite.atlas.dynamic)
+		if (m_UISprite != null && m_UISprite.atlas != null && m_UISprite.IsLoadComplete() && m_UISprite.atlas.dynamic)
 		{
 			DynamicSpriteManager.NotifyBlitComplete(m_UISprite, m_UISprite.textureName);
 		}
-		if (m_GrowItemSprite != null && m_GrowItemSprite.IsLoadComplete())
+		if (m_GrowItemSprite != null && m_GrowItemSprite.atlas != null && m_GrowItemSprite.IsLoadComplete())
 		{
 			DynamicSpriteManager.NotifyBlitComplete(m_GrowItemSprite, m_GrowItemSprite.textureName);
 			m_GrowItemSprite.GetComponent<Renderer>().enabled = true;
 		}
 	}
 
+	private static void AlignButtonLabel(TextMeshHelper label, float y)
+	{
+		if (label == null) return;
+		var t = label.transform;
+		t.localPosition = new Vector3(t.localPosition.x, y, t.localPosition.z);
+	}
+
 	protected override void StartOpen()
 	{
+		// Fixed local offsets keep repeated visits aligned with the restored font.
+		AlignButtonLabel(m_SkipTimeCountSingleFont, 13f);
+		AlignButtonLabel(m_SkipTimeCountAllFont, 13f);
+		AlignButtonLabel(m_SkipTimeSingleCountFont, 13f);
+		AlignButtonLabel(m_NormalCountFont, 13f);
+		AlignButtonLabel(m_SkipTimeTitleSingleFont, 20f);
+		AlignButtonLabel(m_SkipTimeTitleAllFont, 20f);
+		AlignButtonLabel(m_SkipTimeSingleTitleFont, 20f);
 		if (m_UISprite != null)
 		{
 			m_UISprite.dynamicAtlasAutoLoad = false;
@@ -164,7 +181,7 @@ public class UseRubyDialog : DialogBase
 	protected override void Opened()
 	{
 		CheckTouch();
-		if (m_GrowMeterFlag)
+		if (m_GrowMeterFlag && !m_IsPushOkButton && Singleton<DialogManager>.I.ForefrontPanel == this)
 		{
 			SetTimer();
 		}
@@ -191,28 +208,19 @@ public class UseRubyDialog : DialogBase
 		switch (iButton.name)
 		{
 		case "ButtonOK":
-			if (!m_IsPushOkButton)
-			{
-				m_IsPushOkButton = true;
-				if (m_UseRubyType != UseRubyType.NONE && m_RubyCount > 0)
-				{
-					WebRequest.sInstance.CheckRuby(m_UseRubyType.ToString(), m_RubyCount.ToString());
-				}
-				TutorialController.OnPushOkRubyDialog();
-				UIController.CloseFacility();
-			}
-			break;
 		case "ButtonOKAll":
-			if (!m_IsPushOkButton)
+			if (m_IsPushOkButton || m_UseRubyType == UseRubyType.NONE) return;
+			bool all = iButton.name == "ButtonOKAll";
+			int price = all ? GetSkiptimeAllRubyCount() : m_RubyCount;
+			m_IsPushOkButton = true;
+			if (WebRequest.sInstance.CheckRuby(m_UseRubyType.ToString(), price.ToString(), ItemList.NONE, all))
 			{
-				m_IsPushOkButton = true;
-				int skiptimeAllRubyCount = GetSkiptimeAllRubyCount();
-				if (m_UseRubyType != UseRubyType.NONE && skiptimeAllRubyCount > 0)
-				{
-					WebRequest.sInstance.CheckRuby(m_UseRubyType.ToString(), skiptimeAllRubyCount.ToString(), ItemList.NONE, true);
-				}
-				TutorialController.OnPushOkRubyDialog();
-				UIController.CloseFacility();
+				if (m_UseRubyType == UseRubyType.skiptime_animal) TutorialController.OnPushOkRubyDialog();
+				if (FacilityUI != null) UIController.CloseFacility();
+			}
+			else
+			{
+				ResetDoubleTouch();
 			}
 			break;
 		case "CloseButton":
@@ -379,9 +387,9 @@ public class UseRubyDialog : DialogBase
 		FisheryManager component4 = mngObj.GetComponent<FisheryManager>();
 		if (component4 != null)
 		{
+			m_Fishery = component4;
 			if (type == "skiptime")
 			{
-				m_Fishery = component4;
 				if (!FisheryManager.IsUsingBoatRepairing())
 				{
 					m_DescriptionKeyString = "USE_RUBY_TEXT_12";
@@ -400,6 +408,7 @@ public class UseRubyDialog : DialogBase
 				text = "box";
 				m_DescriptionKeyString = "USE_RUBY_TEXT_4";
 				m_UseRubyType = UseRubyType.shortage_material_boat_repair;
+				m_ConfirmedRecipe = FisheryController.sInstance.m_UsingBoat;
 				ItemListParam itemList = GameController.sInstance.m_ItemList;
 				IEnumerable<ItemIconSprite> enumerable = from c in m_ShortageItemSprites.GetComponentsInChildren<ItemIconSprite>(true)
 					where c.name == "ItemSprite"
@@ -414,7 +423,7 @@ public class UseRubyDialog : DialogBase
 				int num = 0;
 				foreach (ItemIconSprite item in enumerable)
 				{
-					if (m_TargetItemList[num] != ItemList.NONE)
+					if (num < m_TargetItemList.Count && m_TargetItemList[num] != ItemList.NONE)
 					{
 						item.gameObject.SetActive(true);
 						item.SetSprite(m_TargetItemList[num]);
@@ -470,6 +479,11 @@ public class UseRubyDialog : DialogBase
 			switch (type)
 			{
 			case "skiptime":
+				if (FacilityUI.m_FacilityManager == null || FacilityUI.m_FacilityManager.GetWaitItemList().Count == 0)
+				{
+					UIController.CloseDialog(base.name);
+					return;
+				}
 				m_DescriptionKeyString = "USE_RUBY_ALLITEM1";
 				m_SkipTimeTitleSingleFont.SetTextByKeyString("USE_RUBY_ALLITEM2", true, string.Empty);
 				m_SkipTimeTitleAllFont.SetTextByKeyString("USE_RUBY_ALLITEM3", true, string.Empty);
@@ -495,43 +509,17 @@ public class UseRubyDialog : DialogBase
 				text = "box";
 				m_DescriptionKeyString = "USE_RUBY_TEXT_4";
 				m_UseRubyType = UseRubyType.shortage_material;
-				ItemListParam itemList2 = GameController.sInstance.m_ItemList;
-				IEnumerable<ItemIconSprite> enumerable2 = from c in m_ShortageItemSprites.GetComponentsInChildren<ItemIconSprite>(true)
-					where c.name == "ItemSprite"
-					select c;
-				if (itemList2.Param[(int)FacilityUI.m_TargetItem].AnyThingShopType == ShopType.NONE)
+				m_ConfirmedRecipe = FacilityUI.m_TargetItem;
+				foreach (var ingredient in ProcessingFacilityManager.RecipeIngredients(m_ConfirmedRecipe))
+					if (ingredient.Key != ItemList.NONE && PlayerController.GetItemCount(ingredient.Key) < ingredient.Value)
+						m_TargetItemList.Add(ingredient.Key);
+				int index = 0;
+				foreach (var icon in m_ShortageItemSprites.GetComponentsInChildren<ItemIconSprite>(true))
 				{
-					m_TargetItemList.Add(itemList2.Param[(int)FacilityUI.m_TargetItem].Material_0);
-					m_TargetItemList.Add(itemList2.Param[(int)FacilityUI.m_TargetItem].Material_1);
-					m_TargetItemList.Add(itemList2.Param[(int)FacilityUI.m_TargetItem].Material_2);
-					m_TargetItemList.Add(itemList2.Param[(int)FacilityUI.m_TargetItem].Material_3);
-				}
-				else if (itemList2.Param[(int)FacilityUI.m_TargetItem].AnyThingShopType == ShopType.FLOWER)
-				{
-					ItemList targetItem = FacilityUI.m_TargetItem;
-					Dictionary<ItemList, int> dictionary = FlowerBedSettingsUtil.I.LoadLotFloristGoods(targetItem);
-					foreach (KeyValuePair<ItemList, int> item2 in dictionary)
-					{
-						m_TargetItemList.Add(item2.Key);
-					}
-					for (int num2 = dictionary.Count - 1; num2 < enumerable2.Count(); num2++)
-					{
-						m_TargetItemList.Add(ItemList.NONE);
-					}
-				}
-				int num3 = 0;
-				foreach (ItemIconSprite item3 in enumerable2)
-				{
-					if (m_TargetItemList[num3] != ItemList.NONE)
-					{
-						item3.gameObject.SetActive(true);
-						item3.SetSprite(m_TargetItemList[num3]);
-					}
-					else
-					{
-						item3.gameObject.SetActive(false);
-					}
-					num3++;
+					if (icon.name != "ItemSprite") continue;
+					icon.gameObject.SetActive(index < m_TargetItemList.Count);
+					if (index < m_TargetItemList.Count) icon.SetSprite(m_TargetItemList[index]);
+					index++;
 				}
 				break;
 			}
@@ -849,15 +837,15 @@ public class UseRubyDialog : DialogBase
 		}
 		else if (FacilityUI != null)
 		{
-			num = (int)FacilityUI.m_FacilityManager.m_WaitTime - (int)FacilityUI.m_FacilityManager.m_DeltaTime;
-			if (m_FinishTimerFlag)
+			var manager = FacilityUI.m_FacilityManager;
+			if (manager == null || manager.m_WaitTime <= 0f || m_FinishTimerFlag)
 			{
 				UIController.CloseDialog(base.name);
 				return;
 			}
+			num = (int)manager.m_WaitTime - (int)manager.m_DeltaTime;
 			m_Timer.SetText(GameController.sInstance.ConvertTimer(num));
-			float x6 = FacilityUI.m_FacilityManager.m_DeltaTime / FacilityUI.m_FacilityManager.m_WaitTime;
-			m_Meter.scale = new Vector2(x6, 1f);
+			m_Meter.scale = new Vector2(manager.m_DeltaTime / manager.m_WaitTime, 1f);
 		}
 		else if (Facility != null)
 		{
@@ -975,10 +963,96 @@ public class UseRubyDialog : DialogBase
 			m_DescriptionFont.SetText(string.Format(GameString.GetString(m_DescriptionKeyString), m_RubyCount.ToString()));
 			m_NormalCountFont.SetText(m_RubyCount.ToString());
 			m_SkipTimeCountSingleFont.SetText(m_RubyCount.ToString());
+			m_SkipTimeSingleCountFont.SetText(m_RubyCount.ToString());
 			Bounds bounds = m_DescriptionFont.GetComponent<Renderer>().bounds;
 			m_TextRubyIcon.position = bounds.min;
 		}
 		m_SkipTimeCountAllFont.SetText(GetSkiptimeAllRubyCount().ToString());
+	}
+
+	internal static int MissingMaterialPrice(ItemList item)
+	{
+		if (item == ItemList.NONE) return 0;
+		int price = 0;
+		foreach (var ingredient in ProcessingFacilityManager.RecipeIngredients(item))
+		{
+			if (ingredient.Key == ItemList.NONE) continue;
+			int missing = ingredient.Value - PlayerController.GetItemCount(ingredient.Key);
+			if (missing <= 0) continue;
+			int unit = GameController.GetRubyPrice(ingredient.Key);
+			if (unit <= 0 || unit > (int.MaxValue - price) / missing) return 0;
+			price += unit * missing;
+		}
+		return price;
+	}
+
+	internal bool CanSpend(UseRubyType type, int price, bool all)
+	{
+		// A timer or the selected production queue can change while confirmation is open.
+		if (!m_IsPushOkButton || type != m_UseRubyType || !gameObject.activeInHierarchy
+			|| (m_GrowMeterFlag && m_FinishTimerFlag)) return false;
+		if (all ? !IsSkiptimeAllType(type) || price != GetSkiptimeAllRubyCount() : price != m_RubyCount)
+			return false;
+		var manager = FacilityUI != null ? FacilityUI.m_FacilityManager : null;
+		switch (type)
+		{
+		case UseRubyType.buy_money:
+			return m_AddCoinCount > 0 && PlayerController.GetMoney() <= int.MaxValue - m_AddCoinCount;
+		case UseRubyType.shortage_tools:
+		case UseRubyType.shortage_explorertools:
+			return m_TargetItemList.Count > 0 && m_TargetItemList[0] != ItemList.NONE && m_ToolCount > 0;
+		case UseRubyType.shortage_material:
+			if (manager == null || !manager.CanQueueNow() || FacilityUI.m_TargetItem == ItemList.NONE
+				|| FacilityUI.m_TargetItem != m_ConfirmedRecipe || !manager.HasAvailableWorker()) return false;
+			var recipe = GameController.sInstance.m_ItemList.Param[(int)FacilityUI.m_TargetItem];
+			return (recipe.FacilityId == manager.m_ProcessingFacilityId || recipe.NewFacilityId == manager.m_ProcessingFacilityId)
+				&& (recipe.AnyThingShopType == ShopType.NONE || recipe.AnyThingShopType == ShopType.FLOWER)
+				&& price == MissingMaterialPrice(FacilityUI.m_TargetItem);
+		case UseRubyType.extend_facilitybox:
+			if (manager == null) return false;
+			int slots = manager.GetFacilityReservableCount();
+			return slots < FacilityUI.m_ReserveFrameList.Length && ProcessingFacilityUI2.NeedRubyCountAtAddSpace(slots) == price;
+		case UseRubyType.skiptime_goods:
+		case UseRubyType.skiptime_fishingbait:
+			return manager != null && m_TargetItemList.Count > 0 && manager.GetWaitItemList().Count > 0
+				&& manager.GetWaitItemList()[0] == m_TargetItemList[0] && manager.m_WaitTime > manager.m_DeltaTime;
+		case UseRubyType.skiptime_crops:
+			return Field != null && Field.GetRemainingTime() > 0;
+		case UseRubyType.skiptime_flowers:
+			return m_FlowerBed != null && m_FlowerBed.GetRemainingTime() > 0;
+		case UseRubyType.skiptime_animal:
+			return Animal != null && Animal.GetRemainingTime() > 0;
+		case UseRubyType.skiptime_fruit:
+			return Tree != null && Tree.GetRemainingTime() > 0;
+		case UseRubyType.skiptime_explorer:
+			return m_Explorer != null && m_Explorer.m_ExplorerTime > m_Explorer.m_ElapsedTime;
+		case UseRubyType.skiptime_fishery:
+			return m_Fishery != null && m_Fishery.m_FisheryTime > m_Fishery.m_ElapsedTime;
+		case UseRubyType.skiptime_repair_boat:
+			return m_Fishery != null && m_Fishery.m_RepairTime > m_Fishery.m_ElapsedRepairTime;
+		case UseRubyType.skiptime_building:
+			return (Facility != null && Facility.m_BuildingTime > Facility.m_BuildingFixedTime)
+				|| (m_Amuse != null && m_Amuse.m_BuildingTime > m_Amuse.m_BuildingFixedTime)
+				|| (ExtendBuilding != null && ExtendBuilding.GetDiffTime() > 0);
+		case UseRubyType.skiptime_fishingrod:
+			return m_FishingRodDialog != null && m_TargetItemList.Count > 0 && m_FishingRodDialog.GetDiffTime() > 0;
+		case UseRubyType.skiptime_visitor:
+			return m_OrderLineMenuCat != null && m_OrderLineMenuCat.GetDiffTime() > 0;
+		case UseRubyType.skiptime_visitor_event:
+			return (m_OrderLineMenuFunassyi != null && m_OrderLineMenuFunassyi.GetDiffTime() > 0)
+				|| (m_OrderLineMenuGachapin != null && m_OrderLineMenuGachapin.GetDiffTime() > 0)
+				|| (m_OrderLineMenuMukku != null && m_OrderLineMenuMukku.GetDiffTime() > 0);
+		case UseRubyType.skiptime_extendfield:
+			return ExtendField != null && ExtendField.GetDiffTime() > 0;
+		case UseRubyType.shortage_orderitem:
+			return OrderUserItem != null;
+		case UseRubyType.shortage_material_boat_repair:
+			return m_Fishery != null && m_TargetItemList.Count > 0 && !FisheryManager.IsUsingBoatRepairing()
+				&& FisheryController.sInstance.m_UsingBoat == m_ConfirmedRecipe && PlayerController.GetFreeCatCount() > 0
+				&& price == MissingMaterialPrice(m_ConfirmedRecipe);
+		default:
+			return false;
+		}
 	}
 
 	public void UseRubyResult(bool isSkipAll = false)
@@ -1176,46 +1250,16 @@ public class UseRubyDialog : DialogBase
 				break;
 			}
 			case UseRubyType.buy_money:
-				PlayerController.AddDummyMoney(m_AddCoinCount);
 				PlayerController.AddMoney(m_AddCoinCount);
-				if (m_AddCoinCount != 0)
-				{
-					WebRequest.sInstance.sendGetMoneyActionLog(m_AddCoinCount, "CoinShop");
-				}
+				PlayerController.AddDummyMoney(m_AddCoinCount);
 				break;
 			case UseRubyType.shortage_material:
 			{
-				if (!(FacilityUI != null))
+				foreach (var ingredient in ProcessingFacilityManager.RecipeIngredients(FacilityUI.m_TargetItem))
 				{
-					break;
-				}
-				ItemListParam itemList = GameController.sInstance.m_ItemList;
-				List<int> list = new List<int>();
-				if (itemList.Param[(int)FacilityUI.m_TargetItem].AnyThingShopType == ShopType.NONE)
-				{
-					list.Add(itemList.Param[(int)FacilityUI.m_TargetItem].MaterialCount_0);
-					list.Add(itemList.Param[(int)FacilityUI.m_TargetItem].MaterialCount_1);
-					list.Add(itemList.Param[(int)FacilityUI.m_TargetItem].MaterialCount_2);
-					list.Add(itemList.Param[(int)FacilityUI.m_TargetItem].MaterialCount_3);
-				}
-				else if (itemList.Param[(int)FacilityUI.m_TargetItem].AnyThingShopType == ShopType.FLOWER)
-				{
-					Dictionary<ItemList, int> dictionary = FlowerBedSettingsUtil.I.LoadLotFloristGoods(FacilityUI.m_TargetItem);
-					foreach (KeyValuePair<ItemList, int> item in dictionary)
-					{
-						list.Add(item.Value);
-					}
-				}
-				for (int i = 0; i < m_TargetItemList.Count; i++)
-				{
-					if (m_TargetItemList[i] != ItemList.NONE)
-					{
-						int num = list[i] - PlayerController.GetItemCount(m_TargetItemList[i]);
-						if (num > 0)
-						{
-							PlayerController.AddItemCount(m_TargetItemList[i], num);
-						}
-					}
+					if (ingredient.Key == ItemList.NONE) continue;
+					int missing = ingredient.Value - PlayerController.GetItemCount(ingredient.Key);
+					if (missing > 0) PlayerController.AddItemCount(ingredient.Key, missing);
 				}
 				FacilityUI.StartMakeItem();
 				break;
@@ -1653,6 +1697,9 @@ public class UseRubyDialog : DialogBase
 
 	private void ResetAllManager()
 	{
+		m_UseRubyType = UseRubyType.NONE;
+		m_ConfirmedRecipe = ItemList.NONE;
+		m_IsPushOkButton = false;
 		Field = null;
 		m_FlowerBed = null;
 		m_Explorer = null;

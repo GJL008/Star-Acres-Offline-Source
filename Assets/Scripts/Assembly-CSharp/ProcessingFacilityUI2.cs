@@ -38,7 +38,7 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 		public TextMeshHelper m_CookButtonText;
 	}
 
-	private static Vector3 RESERVE_ITEM_MAIN_POS = new Vector3(0f, 70f, -2f);
+	private static Vector3 RESERVE_ITEM_MAIN_POS = new Vector3(0f, 85f, -2f);
 
 	private static Vector3 RESERVE_ITEM_SUB_POS = new Vector3(0f, 35f, -2f);
 
@@ -112,7 +112,11 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 
 	private FacilityUIBoardState m_UIBoardState;
 
-	private int[] m_NeedItemCount = new int[4];
+	private readonly ItemList[] m_Ingredients = new ItemList[4];
+	private readonly int[] m_NeedItemCount = new int[4];
+	private readonly int[] m_LastStock = new int[4];
+	private readonly TextMeshHelper[] m_IngredientLabels = new TextMeshHelper[4];
+	private TextMesh m_CountdownText;
 
 	private List<GameObject> m_UseItemObjList = new List<GameObject>();
 
@@ -131,6 +135,10 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 	private int m_Page;
 
 	public ItemList m_TargetItem;
+
+	private int m_DisplayedSeconds = -1;
+	private TextMeshHelper m_SelectedRecipeTime;
+	private string m_RecipeDurationText;
 
 	private List<exSprite> m_UpdateSprites = new List<exSprite>();
 
@@ -262,10 +270,11 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 
 	private void Update()
 	{
-		if (m_FacilityManager.m_WaitTimeList.Count > 0)
+		if (m_FacilityManager != null && m_FacilityManager.IsBaking)
 		{
 			SetTimer();
 		}
+		if (m_SelectButton != null) RefreshStock();
 		if (Input.GetKeyDown(KeyCode.Escape))
 		{
 			OnEscape();
@@ -276,6 +285,7 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 	{
 		m_UpdateSprites.Clear();
 		m_FacilityManager = facility;
+		m_DisplayedSeconds = -1;
 		if (m_AccountText != null)
 		{
 			m_AccountText.gameObject.SetActive(false);
@@ -531,16 +541,38 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 		{
 			Tutorial_Florist.HasOpenFloristMenu = true;
 		}
-		m_ReserveShortTimeRubyFont.GetComponent<Transform>().localPosition = new Vector3(12.03516f, 2.180169f, -1f);
-		m_ReserveAddSpaceRubyFont.GetComponent<Transform>().localPosition = new Vector3(37f, 1.471191f, -1f);
-		m_Infos[0].m_TargetTime.GetComponent<Transform>().localPosition = new Vector3(20f, -0.9785156f, 0f);
-		m_Infos[1].m_TargetTime.GetComponent<Transform>().localPosition = new Vector3(20f, -0.9785156f, 0f);
+		m_ReserveShortTimeRubyFont.GetComponent<Transform>().localPosition = new Vector3(12.03516f, 10f, -1f);
+		m_ReserveAddSpaceRubyFont.GetComponent<Transform>().localPosition = new Vector3(37f, 10f, -1f);
+		// Keep the numeric readout above a separate strip of progress colour.
+		var background = m_ReserveGrowMeter.transform.parent;
+		background.localPosition = new Vector3(0f, 6f, -3f);
+		background.GetComponent<exSpriteBorder>().width = 112;
+		background.GetComponent<exSpriteBorder>().height = 36;
+		var rim = m_ReserveGrowTimerFont.transform.parent.GetComponent<exSpriteBorder>();
+		rim.width = 117;
+		rim.height = 40;
+		m_ReserveGrowMeter.width = 112;
+		m_ReserveGrowMeter.transform.localPosition = new Vector3(-56f, 0f, -1f);
+		m_ReserveGrowTimerFont.transform.localPosition = new Vector3(0f, 27f, -1f);
+		m_ReserveGrowTimerFont.OutlineOffset = 1.5f;
+		m_CountdownText = m_ReserveGrowTimerFont.GetComponent<TextMesh>();
+		if (m_FacilityManager.IsBaking) SetTimer();
+		m_Infos[0].m_TargetTime.transform.localPosition = new Vector3(20f, 7f, 0f);
+		m_Infos[1].m_TargetTime.transform.localPosition = new Vector3(20f, 7f, 0f);
 	}
 
 	private void SetPagingUI()
 	{
+		// A slot on the new page can have the same button but a different recipe.
+		if (m_SelectButton != null)
+		{
+			m_SelectButton.GetComponent<FacilityButton>().ButtonUnSelect();
+			m_SelectButton = null;
+			m_TargetItem = ItemList.NONE;
+			ResetRecipeTimer();
+			foreach (var info in m_Infos) info.m_GoodsInfromation.transform.localScale = new Vector3(0f, 0f, 1f);
+		}
 		m_UpdateSprites.Clear();
-		Debug.LogError("E-3");
 		if (m_AccountText != null)
 		{
 			m_AccountText.gameObject.SetActive(false);
@@ -562,9 +594,8 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 		int num2 = m_Page * m_MenuItemButton.Length;
 		int num3 = num2;
 		m_DegPageButton.SetActive(m_Page > 0);
-		m_AddPageButton.SetActive(m_Page == 0);
+		m_AddPageButton.SetActive((m_Page + 1) * m_MenuItemButton.Length < m_FacilityManager.m_ItemMenuList.Count);
 		m_UpdateSprites.Clear();
-		Debug.LogError("E-5");
 		for (int i = 0; i < m_MenuItemButton.Length; i++)
 		{
 			if (i < m_FacilityManager.m_ItemMenuList.Count && i + num3 < m_FacilityManager.m_ItemMenuList.Count)
@@ -871,18 +902,22 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 		for (int j = 0; j < m_ReserveFrameList.Length; j++)
 		{
 			exSprite exSprite2 = m_ReserveItemList[j];
+			if (!exSprite2) continue;
+			m_UpdateSprites.Remove(exSprite2);
+			var renderer = exSprite2.GetComponent<Renderer>();
 			if (j < reservedItems.Count && reservedItems[j] != ItemList.NONE)
 			{
 				ItemList item = reservedItems[j];
 				exSprite2.transform.localPosition = ((j != 0) ? RESERVE_ITEM_SUB_POS : RESERVE_ITEM_MAIN_POS);
-				exSprite2.CancelLoad();
+				exSprite2.gameObject.SetActive(true);
 				SpriteUtility.SetItemDynamicSprite(exSprite2, item);
-				exSprite2.LoadDynamicSprite();
-				exSprite2.gameObject.SetActive(false);
-				m_UpdateSprites.Add(exSprite2);
+				// Queue slots in the restored prefab start with disabled renderers.
+				if (renderer != null) renderer.enabled = true;
+				if (exSprite2.IsDynamic) m_UpdateSprites.Add(exSprite2);
 			}
 			else
 			{
+				if (renderer != null) renderer.enabled = false;
 				exSprite2.gameObject.SetActive(false);
 			}
 		}
@@ -890,9 +925,10 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 
 	public void SetTargetItem(ItemList item, int num, int facilityId)
 	{
+		ResetRecipeTimer();
 		m_TargetItem = item;
 		ItemListParam itemList = GameController.sInstance.m_ItemList;
-		m_NeedItemCount = new int[4];
+		Array.Clear(m_NeedItemCount, 0, m_NeedItemCount.Length);
 		if (m_SelectButton != null)
 		{
 			m_SelectButton.GetComponent<FacilityButton>().ButtonUnSelect();
@@ -923,6 +959,7 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 			}
 			ShutterNormalManager.sInstance.SetInnerShutter();
 			m_SelectButton = null;
+			m_TargetItem = ItemList.NONE;
 			return;
 		}
 		m_MenuItemButton[num].GetComponent<FacilityButton>().ButtonSelect();
@@ -932,216 +969,39 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 		m_Infos[1].m_TargetName.SetTextByKeyString(m_TargetItem.ToString(), true, (facilityItemCount <= 1) ? string.Empty : (" " + string.Format(GameString.GetString("SHOP_HOLD_TEXT"), facilityItemCount.ToString())));
 		m_Infos[2].m_TargetName.SetTextByKeyString(m_TargetItem.ToString(), true, (facilityItemCount <= 1) ? string.Empty : (" " + string.Format(GameString.GetString("SHOP_HOLD_TEXT"), facilityItemCount.ToString())));
 		m_Infos[3].m_TargetName.SetTextByKeyString(m_TargetItem.ToString(), true, (facilityItemCount <= 1) ? string.Empty : (" " + string.Format(GameString.GetString("SHOP_HOLD_TEXT"), facilityItemCount.ToString())));
-		if (itemList.Param[(int)m_TargetItem].NewFacilityId == facilityId)
-		{
-			m_Infos[0].m_TargetTime.SetText(UIUtility.ConvertTime((int)itemList.Param[(int)m_TargetItem].NewWaitTime, true));
-			m_Infos[1].m_TargetTime.SetText(UIUtility.ConvertTime((int)itemList.Param[(int)m_TargetItem].NewWaitTime, true));
-			m_Infos[2].m_TargetTime.SetText(UIUtility.ConvertTime((int)itemList.Param[(int)m_TargetItem].NewWaitTime, true));
-			m_Infos[3].m_TargetTime.SetText(UIUtility.ConvertTime((int)itemList.Param[(int)m_TargetItem].NewWaitTime, true));
-		}
-		else
-		{
-			m_Infos[0].m_TargetTime.SetText(UIUtility.ConvertTime((int)itemList.Param[(int)m_TargetItem].WaitTime, true));
-			m_Infos[1].m_TargetTime.SetText(UIUtility.ConvertTime((int)itemList.Param[(int)m_TargetItem].WaitTime, true));
-			m_Infos[2].m_TargetTime.SetText(UIUtility.ConvertTime((int)itemList.Param[(int)m_TargetItem].WaitTime, true));
-			m_Infos[3].m_TargetTime.SetText(UIUtility.ConvertTime((int)itemList.Param[(int)m_TargetItem].WaitTime, true));
-		}
+		var recipe = itemList.Param[(int)m_TargetItem];
+		float duration = recipe.NewFacilityId == facilityId && recipe.NewWaitTime > 0f
+			? recipe.NewWaitTime : recipe.WaitTime;
+		int card = facilityId == 23 ? 1 : facilityId == 25 ? 2 : facilityId == 24 ? 3 : 0;
+		m_SelectedRecipeTime = m_Infos[card].m_TargetTime;
+		m_RecipeDurationText = UIUtility.ConvertTime((int)duration, true);
+		m_SelectedRecipeTime.SetText(m_RecipeDurationText);
+		if (m_FacilityManager.IsBaking) SetTimer();
 		Dictionary<ItemList, int> dictionary = new Dictionary<ItemList, int>();
 		Dictionary<ItemList, int> dictionary2 = new Dictionary<ItemList, int>();
-		if (itemList.Param[(int)m_TargetItem].AnyThingShopType == ShopType.NONE)
+		if (recipe.AnyThingShopType == ShopType.NONE)
 		{
-			switch (itemList.Param[(int)m_TargetItem].ShopType)
+			dictionary = ProcessingFacilityManager.RecipeIngredients(m_TargetItem);
+			int slot = 0;
+			var materials = m_Infos[card].m_Material;
+			foreach (var pair in dictionary)
 			{
-			case ShopType.JEWELLERY:
-			{
-				for (int k = 0; k < MAX_MATERIAL_NUMBER; k++)
-				{
-					ItemList num5;
-					switch (k)
-					{
-					case 0:
-						num5 = itemList.Param[(int)m_TargetItem].Material_0;
-						break;
-					case 1:
-						num5 = itemList.Param[(int)m_TargetItem].Material_1;
-						break;
-					case 2:
-						num5 = itemList.Param[(int)m_TargetItem].Material_2;
-						break;
-					default:
-						num5 = itemList.Param[(int)m_TargetItem].Material_3;
-						break;
-					}
-					ItemList itemList3 = num5;
-					int num6;
-					switch (k)
-					{
-					case 0:
-						num6 = itemList.Param[(int)m_TargetItem].MaterialCount_0;
-						break;
-					case 1:
-						num6 = itemList.Param[(int)m_TargetItem].MaterialCount_1;
-						break;
-					case 2:
-						num6 = itemList.Param[(int)m_TargetItem].MaterialCount_2;
-						break;
-					default:
-						num6 = itemList.Param[(int)m_TargetItem].MaterialCount_3;
-						break;
-					}
-					int num7 = num6;
-					if (itemList3 != ItemList.NONE)
-					{
-						foreach (Transform item2 in m_Infos[2].m_Material[k].transform)
-						{
-							switch (item2.name)
-							{
-							case "Number":
-								item2.GetComponent<TextMeshHelper>().SetText(num7.ToString());
-								break;
-							}
-						}
-						dictionary.Add(itemList3, num7);
-						m_NeedItemCount[k] = num7;
-						m_Infos[2].m_Material[k].SetSprite(itemList3);
-						m_Infos[2].m_Material[k].gameObject.SetActive(true);
-						m_Infos[2].m_Material[k].GetComponent<Renderer>().enabled = false;
-					}
-					else
-					{
-						m_NeedItemCount[k] = 0;
-						m_Infos[2].m_Material[k].gameObject.SetActive(false);
-					}
-				}
-				break;
+				var icon = materials[slot];
+				icon.SetSprite(pair.Key);
+				icon.gameObject.SetActive(true);
+				// Reuse the space occupied by the old dotted leader in each cell.
+				var dots = icon.transform.Find("Dots");
+				if (dots != null) dots.gameObject.SetActive(false);
+				var label = icon.transform.Find("Number");
+				m_IngredientLabels[slot] = label == null ? null : label.GetComponent<TextMeshHelper>();
+				if (label != null) label.localPosition = new Vector3(49f, 10f, -1f);
+				m_Ingredients[slot] = pair.Key;
+				m_NeedItemCount[slot] = pair.Value;
+				m_LastStock[slot] = int.MinValue;
+				slot++;
 			}
-			case ShopType.EXPLORERTOOL:
-			{
-				for (int l = 0; l < MAX_MATERIAL_NUMBER; l++)
-				{
-					ItemList num8;
-					switch (l)
-					{
-					case 0:
-						num8 = itemList.Param[(int)m_TargetItem].Material_0;
-						break;
-					case 1:
-						num8 = itemList.Param[(int)m_TargetItem].Material_1;
-						break;
-					case 2:
-						num8 = itemList.Param[(int)m_TargetItem].Material_2;
-						break;
-					default:
-						num8 = itemList.Param[(int)m_TargetItem].Material_3;
-						break;
-					}
-					ItemList itemList4 = num8;
-					int num9;
-					switch (l)
-					{
-					case 0:
-						num9 = itemList.Param[(int)m_TargetItem].MaterialCount_0;
-						break;
-					case 1:
-						num9 = itemList.Param[(int)m_TargetItem].MaterialCount_1;
-						break;
-					case 2:
-						num9 = itemList.Param[(int)m_TargetItem].MaterialCount_2;
-						break;
-					default:
-						num9 = itemList.Param[(int)m_TargetItem].MaterialCount_3;
-						break;
-					}
-					int num10 = num9;
-					if (itemList4 != ItemList.NONE)
-					{
-						foreach (Transform item3 in m_Infos[3].m_Material[l].transform)
-						{
-							switch (item3.name)
-							{
-							case "Number":
-								item3.GetComponent<TextMeshHelper>().SetText(num10.ToString());
-								break;
-							}
-						}
-						dictionary.Add(itemList4, num10);
-						m_NeedItemCount[l] = num10;
-						m_Infos[3].m_Material[l].SetSprite(itemList4);
-						m_Infos[3].m_Material[l].gameObject.SetActive(true);
-						m_Infos[3].m_Material[l].GetComponent<Renderer>().enabled = false;
-					}
-					else
-					{
-						m_NeedItemCount[l] = 0;
-						m_Infos[3].m_Material[l].gameObject.SetActive(false);
-					}
-				}
-				break;
-			}
-			default:
-			{
-				for (int j = 0; j < MAX_MATERIAL_NUMBER; j++)
-				{
-					ItemList num2;
-					switch (j)
-					{
-					case 0:
-						num2 = itemList.Param[(int)m_TargetItem].Material_0;
-						break;
-					case 1:
-						num2 = itemList.Param[(int)m_TargetItem].Material_1;
-						break;
-					case 2:
-						num2 = itemList.Param[(int)m_TargetItem].Material_2;
-						break;
-					default:
-						num2 = itemList.Param[(int)m_TargetItem].Material_3;
-						break;
-					}
-					ItemList itemList2 = num2;
-					int num3;
-					switch (j)
-					{
-					case 0:
-						num3 = itemList.Param[(int)m_TargetItem].MaterialCount_0;
-						break;
-					case 1:
-						num3 = itemList.Param[(int)m_TargetItem].MaterialCount_1;
-						break;
-					case 2:
-						num3 = itemList.Param[(int)m_TargetItem].MaterialCount_2;
-						break;
-					default:
-						num3 = itemList.Param[(int)m_TargetItem].MaterialCount_3;
-						break;
-					}
-					int num4 = num3;
-					if (itemList2 != ItemList.NONE)
-					{
-						foreach (Transform item4 in m_Infos[0].m_Material[j].transform)
-						{
-							switch (item4.name)
-							{
-							case "Number":
-								item4.GetComponent<TextMeshHelper>().SetText(num4.ToString());
-								break;
-							}
-						}
-						dictionary.Add(itemList2, num4);
-						m_NeedItemCount[j] = num4;
-						m_Infos[0].m_Material[j].SetSprite(itemList2);
-						m_Infos[0].m_Material[j].gameObject.SetActive(true);
-						m_Infos[0].m_Material[j].GetComponent<Renderer>().enabled = false;
-					}
-					else
-					{
-						m_NeedItemCount[j] = 0;
-						m_Infos[0].m_Material[j].gameObject.SetActive(false);
-					}
-				}
-				break;
-			}
-			}
+			for (; slot < materials.Length; ++slot) materials[slot].gameObject.SetActive(false);
+			RefreshStock();
 		}
 		else if (itemList.Param[(int)m_TargetItem].AnyThingShopType == ShopType.FLOWER)
 		{
@@ -1167,7 +1027,7 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 						break;
 					}
 				}
-				m_NeedItemCount[m] = count;
+				// Florist slots show a variety rather than an individual stock item.
 				m_Infos[1].m_Material[m].SetImage(FlowerBedUtil.I.GetFacilitySprite(variety));
 				m_Infos[1].m_Material[m].gameObject.SetActive(true);
 			}
@@ -1192,6 +1052,25 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 		if (m_FacilityManager.IsBaitFactory() && m_AccountText != null)
 		{
 			m_AccountText.text = GameString.GetString(m_TargetItem.ToString() + "_TIPS");
+		}
+	}
+
+	private void RefreshStock()
+	{
+		for (int i = 0; i < m_NeedItemCount.Length; ++i)
+		{
+			var label = m_IngredientLabels[i];
+			if (m_NeedItemCount[i] <= 0 || label == null) continue;
+			int have = PlayerController.GetItemCount(m_Ingredients[i]);
+			if (have == m_LastStock[i]) continue;
+			m_LastStock[i] = have;
+			string value = have + "/" + m_NeedItemCount[i];
+			// FOT-Seurat's figures advance 22 units and its slash 14 at size 10.
+			// Keep the label in the 104 units before the next icon.
+			label.GetComponent<TextMesh>().characterSize = Mathf.Min(9f, 1000f / (22 * (value.Length - 1) + 14));
+			label.Color = have < m_NeedItemCount[i]
+				? new Color(0.78f, 0.12f, 0.07f) : new Color(0.345f, 0.235f, 0f);
+			label.SetText(value);
 		}
 	}
 
@@ -1226,83 +1105,39 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 
 	public void StartMakeItem()
 	{
-		ItemListParam itemList = GameController.sInstance.m_ItemList;
-		Dictionary<ItemList, int> dictionary = new Dictionary<ItemList, int>();
-		if (itemList.Param[(int)m_TargetItem].AnyThingShopType == ShopType.FLOWER)
+		if (m_FacilityManager == null || m_TargetItem == ItemList.NONE) return;
+		var ingredients = ProcessingFacilityManager.RecipeIngredients(m_TargetItem);
+		var dictionary = new Dictionary<ItemList, int>();
+		foreach (var ingredient in ingredients)
 		{
-			Dictionary<ItemList, int> dictionary2 = FlowerBedSettingsUtil.I.LoadLotFloristGoods(m_TargetItem);
-			foreach (KeyValuePair<ItemList, int> item in dictionary2)
-			{
-				ItemList key = item.Key;
-				int value = item.Value;
-				if (key != ItemList.NONE && PlayerController.GetItemCount(key) < value)
-				{
-					dictionary.Add(key, value - PlayerController.GetItemCount(key));
-				}
-			}
+			if (ingredient.Key == ItemList.NONE) continue;
+			int have = PlayerController.GetItemCount(ingredient.Key);
+			if (have < ingredient.Value) dictionary[ingredient.Key] = ingredient.Value - have;
 		}
-		else
-		{
-			for (int i = 0; i < MAX_MATERIAL_NUMBER; i++)
-			{
-				ItemList num;
-				switch (i)
-				{
-				case 0:
-					num = itemList.Param[(int)m_TargetItem].Material_0;
-					break;
-				case 1:
-					num = itemList.Param[(int)m_TargetItem].Material_1;
-					break;
-				case 2:
-					num = itemList.Param[(int)m_TargetItem].Material_2;
-					break;
-				default:
-					num = itemList.Param[(int)m_TargetItem].Material_3;
-					break;
-				}
-				ItemList itemList2 = num;
-				int num2;
-				switch (i)
-				{
-				case 0:
-					num2 = itemList.Param[(int)m_TargetItem].MaterialCount_0;
-					break;
-				case 1:
-					num2 = itemList.Param[(int)m_TargetItem].MaterialCount_1;
-					break;
-				case 2:
-					num2 = itemList.Param[(int)m_TargetItem].MaterialCount_2;
-					break;
-				default:
-					num2 = itemList.Param[(int)m_TargetItem].MaterialCount_3;
-					break;
-				}
-				int num3 = num2;
-				if (itemList2 != ItemList.NONE && PlayerController.GetItemCount(itemList2) < num3)
-				{
-					dictionary.Add(itemList2, num3 - PlayerController.GetItemCount(itemList2));
-				}
-			}
-		}
-		if (m_FacilityManager.GetFacilityReservableCount() > m_FacilityManager.m_WaitTimeList.Count)
+		if (m_FacilityManager.CanQueueNow())
 		{
 			bool flag = CatController.IsAlreadyWorking(m_FacilityManager.gameObject);
-			if (PlayerController.GetFreeCatCount() > 0 || flag)
+			if (m_FacilityManager.HasAvailableWorker())
 			{
 				if (dictionary.Count == 0)
 				{
-					if (m_FacilityManager.SetItem((int)m_TargetItem))
-					{
-						TouchController.sInstance.GoCat(m_FacilityManager.name);
-						List<ItemList> waitItemList = m_FacilityManager.GetWaitItemList();
-						GameObject gameObject = UnityEngine.Object.Instantiate(m_ReserveEffect);
-						gameObject.transform.parent = m_ReserveFrameList[waitItemList.Count - 1].transform;
-						gameObject.transform.localPosition = new Vector3(0f, 35f, -5f);
-						string animation = ((waitItemList.Count != 1) ? "ReserveCropChildAnimation" : "ReserveCropAnimation");
-						m_ReserveItemList[waitItemList.Count - 1].GetComponent<Animation>().Play(animation);
-					}
+					if (!m_FacilityManager.SetItem((int)m_TargetItem)) return;
+					// A popup tap may change TouchController's last hit object.
+					if (!flag) CatController.Facility(m_FacilityManager.gameObject);
+					List<ItemList> waitItemList = m_FacilityManager.GetWaitItemList();
+					RefreshStock();
+					SetReserveSpace(waitItemList);
+					SetTimer();
 					TutorialController.OnTapButton(Tutorial.ButtonType.FACILITY_COOK);
+					int slot = waitItemList.Count - 1;
+					if (m_ReserveEffect != null && slot >= 0 && slot < m_ReserveFrameList.Length)
+					{
+						GameObject effect = UnityEngine.Object.Instantiate(m_ReserveEffect);
+						effect.transform.parent = m_ReserveFrameList[slot].transform;
+						effect.transform.localPosition = new Vector3(0f, 35f, -5f);
+						var animation = m_ReserveItemList[slot].GetComponent<Animation>();
+						if (animation != null) animation.Play(slot == 0 ? "ReserveCropAnimation" : "ReserveCropChildAnimation");
+					}
 					return;
 				}
 				int num4 = 0;
@@ -1315,14 +1150,13 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 				}
 				UIController.OpenCautionDialog(CautionDialog.CautionType.SHORTAGE_FACILITY_ITEM, dictionary3);
 			}
-			else if (PlayerController.GetFreeCatCount() < 1 && !flag)
+			else
 			{
 				UIController.OpenCatEmptyDialog();
 			}
 		}
 		else
 		{
-			SetUIState(UIState.CLOSE);
 			Dictionary<string, int> dictionary4 = new Dictionary<string, int>();
 			dictionary4.Add("FacilityId", m_FacilityManager.m_ProcessingFacilityId);
 			dictionary4.Add("isFullExtend", (m_ReserveFrameList.Length == m_FacilityManager.GetFacilityReservableCount()) ? 1 : 0);
@@ -1330,13 +1164,32 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 		}
 	}
 
+	private void ResetRecipeTimer()
+	{
+		if (m_SelectedRecipeTime != null) m_SelectedRecipeTime.SetText(m_RecipeDurationText);
+		m_SelectedRecipeTime = null;
+		m_DisplayedSeconds = -1;
+	}
+
 	private void SetTimer()
 	{
-		float num = m_FacilityManager.m_WaitTime - m_FacilityManager.m_DeltaTime;
-		m_ReserveGrowTimerFont.SetText(UIUtility.ConvertTime((int)num));
-		m_ReserveGrowMeter.scale = new Vector2(1f - num / m_FacilityManager.m_WaitTime, 1f);
-		m_ReserveShortTimeRubyCount = GameController.getShortageRubyCount((long)num);
+		var queue = m_FacilityManager.GetWaitItemList();
+		if (queue.Count == 0) return;
+		float duration = Mathf.Max(1f, m_FacilityManager.m_WaitTime);
+		int seconds = Mathf.CeilToInt(Mathf.Clamp(duration - m_FacilityManager.m_DeltaTime, 0f, duration));
+		if (seconds == m_DisplayedSeconds) return;
+		string countdown = UIUtility.ConvertTime(seconds);
+		if (m_CountdownText != null)
+			m_CountdownText.characterSize = countdown.Length > 5 ? 5.5f : 7.5f;
+		m_ReserveGrowTimerFont.SetText(countdown);
+		// The recipe card normally displays the duration of a fresh batch.
+		// Only the dish currently being cooked should show time remaining.
+		if (m_SelectedRecipeTime != null && m_TargetItem == queue[0])
+			m_SelectedRecipeTime.SetText(countdown);
+		m_ReserveGrowMeter.scale = new Vector2(1f - seconds / duration, 0.45f);
+		m_ReserveShortTimeRubyCount = GameController.getShortageRubyCount(seconds);
 		m_ReserveShortTimeRubyFont.SetText(m_ReserveShortTimeRubyCount.ToString());
+		m_DisplayedSeconds = seconds;
 	}
 
 	public void TurnUI()
@@ -1365,6 +1218,7 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 
 	public void CloseUI()
 	{
+		ResetRecipeTimer();
 		for (int i = 0; i < m_UpdateSprites.Count; i++)
 		{
 			m_UpdateSprites[i].CancelLoad();
@@ -1551,7 +1405,7 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 
 	private void AddPage()
 	{
-		if (m_FacilityManager.m_ItemMenuList.Count < m_MenuItemButton.Length * (m_Page + 1))
+		if (m_FacilityManager.m_ItemMenuList.Count <= m_MenuItemButton.Length * (m_Page + 1))
 		{
 			m_Page = 0;
 		}
@@ -1566,7 +1420,7 @@ public class ProcessingFacilityUI2 : MonoBehaviour
 	{
 		if (m_Page - 1 < 0)
 		{
-			m_Page = m_FacilityManager.m_ItemMenuList.Count % m_MenuItemButton.Length - 1;
+			m_Page = Mathf.Max(0, m_FacilityManager.m_ItemMenuList.Count - 1) / m_MenuItemButton.Length;
 		}
 		else
 		{

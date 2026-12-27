@@ -14,11 +14,24 @@ public class AutoSave : MonoBehaviour
 		sInstance = this;
 	}
 
-	private void Update()
-	{
+	private float pending = -1f;
+
+    // Batch a swipe over several fields into a single write. Immediate saves
+    // requested by purchases and cooking take precedence.
+    public static void AfterAction()
+    {
+        if (sInstance == null || !SaveDataManager.LoadFinishFlag) return;
+        if (sInstance.pending < 0f) sInstance.pending = 1.25f;
+    }
+
+    private void Update()
+    {
 		if (!SaveDataManager.GetLoadFinishFlag() || FriendIslandController.In() || BootController.startGameBlocked) return;
 		time += Time.unscaledDeltaTime;
-		if (time < interval || TouchController.GetMovingModeFlag() || ObjectManager.m_MovingObject != null) return;
+		if (pending > 0f) pending = Mathf.Max(0f, pending - Time.unscaledDeltaTime);
+        if (time < interval && pending != 0f) return;
+        if (TouchController.GetMovingModeFlag() || ObjectManager.m_MovingObject != null) return;
+        pending = -1f;
 		time = 0f;
 		try { GameController.SaveAll(); }
 		catch (System.Exception e) { UnityEngine.Debug.LogException(e); }

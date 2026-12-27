@@ -83,6 +83,145 @@ public class ConfigDialog : DialogBase
 
 	public GameObject m_TitleSprite;
 
+	private Transform localPanel;
+    private TextMeshHelper heading, info, footnote, tips, rateText, saveText, loadText;
+    private GameObject saveButton, restoreButton;
+    private FarmFiles.Snapshot snapshot;
+    private string pending;
+    private float confirmAt;
+
+    static readonly Color Brown = new Color(0.36f, 0.21f, 0.105f);
+    static readonly Color Green = new Color(0.13f, 0.45f, 0.23f);
+    static readonly Color Rose = new Color(0.77f, 0.13f, 0.25f);
+
+    static void SetLabel(TextMeshHelper label, string text, Color color, float size)
+    {
+        label.m_GameString = label.KeyString = string.Empty;
+        label.useAnimation = false;
+        label.isAutoLineFeed = false;
+        label.Color = color;
+        var mesh = label.GetComponent<TextMesh>();
+        mesh.characterSize = size;
+        mesh.anchor = TextAnchor.MiddleCenter;
+        mesh.alignment = TextAlignment.Center;
+        label.SetText(text);
+    }
+
+    private TextMeshHelper NewLabel(string id, float x, float y)
+    {
+        var template = localPanel.Find("UseButton/ButtonText").gameObject;
+        var obj = Instantiate(template, localPanel, false);
+        obj.name = id;
+        obj.transform.localPosition = new Vector3(x, y, -8f);
+        obj.SetActive(true);
+        return obj.GetComponent<TextMeshHelper>();
+    }
+
+    private TextMeshHelper LocalButton(string key, string action, float x, float y)
+    {
+        var btn = localPanel.Find(key);
+        btn.name = action;
+        btn.localPosition = new Vector3(x, y, -10f);
+        btn.gameObject.SetActive(true);
+        var caption = btn.Find("ButtonText");
+        caption.localPosition = new Vector3(0f, 9f, -4f);
+        return caption.GetComponent<TextMeshHelper>();
+    }
+
+    static void AlignSwitch(OnOffButton toggle, string label)
+    {
+        foreach (string path in new[] { "On/OnText", "Off/OffText", label })
+        {
+            var t = toggle.transform.Find(path);
+            if (t == null) continue;
+            var pos = t.localPosition;
+            pos.y = 10;
+            t.localPosition = pos;
+        }
+    }
+
+    private void SetupOffline()
+    {
+        if (m_TopGroupUS == null || !m_TopGroupUS.activeSelf) return;
+        if (localPanel == null)
+        {
+            localPanel = m_TopGroupUS.transform.Find("BaseBorder");
+            heading = NewLabel("FarmTitle", 0, 246);
+            info = NewLabel("FarmStatus", 0, 142);
+            footnote = NewLabel("FarmNote", 0, -230);
+            tips = NewLabel("DisplayHint", 467, -181);
+            saveText = LocalButton("UseButton", "FarmBackup", 0, 25);
+            loadText = LocalButton("PrivacyButton", "FarmRestore", 0, -93);
+            rateText = LocalButton("HelpButton", "FrameRate", 467, -32);
+            saveButton = saveText.transform.parent.gameObject;
+            restoreButton = loadText.transform.parent.gameObject;
+            AlignSwitch(m_SEButtonUS, "SEText");
+            AlignSwitch(m_BGMButtonUS, "BGMText");
+        }
+        pending = null;
+        RefreshOffline();
+    }
+
+    private void DisplayRate()
+    {
+        bool fast = LocalFarm.FrameRate == 60;
+        SetLabel(rateText, LocalFarm.FrameRate + " FPS", fast ? Green : Brown, 9f);
+        SetLabel(tips, fast ? "Smooth motion\nTap for 30 FPS" : "Battery saver\nTap for 60 FPS", Brown, 7.2f);
+    }
+
+    private void RefreshOffline(string message = null, bool failed = false)
+    {
+        snapshot = LocalFarm.Slot();
+        bool onFarm = GameController.IsInGameScene();
+        bool hasFarm = onFarm ? SaveDataManager.LoadFinishFlag : !BootController.m_IsFirstPlay;
+        bool canRestore = hasFarm && !onFarm && snapshot != null;
+        SetLabel(heading, "Farm backup", Brown, 11f);
+        string details = snapshot == null ? "No backup yet" :
+            "Level " + snapshot.Level + "\n" + snapshot.Stamp.ToLocalTime().ToString("dd MMM yyyy   HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        SetLabel(info, details, Brown, 7.8f);
+        saveButton.SetActive(hasFarm);
+        restoreButton.SetActive(canRestore);
+        SetLabel(saveText, "Back up now", Green, 8.4f);
+        SetLabel(loadText, "Restore", Brown, 8.4f);
+        string note = !hasFarm ? "Start a farm first" : onFarm ? "Restore from the\ntitle screen" : "On this device only";
+        SetLabel(footnote, message ?? note, failed ? Rose : (message == null ? Brown : Green), 7.3f);
+        DisplayRate();
+    }
+
+    private void FarmButton(string action)
+    {
+        bool restore = action == "FarmRestore";
+        if (pending == null && restore && (GameController.IsInGameScene() || snapshot == null)) return;
+        if (pending == null && (restore || snapshot != null))
+        {
+            pending = action;
+            confirmAt = Time.unscaledTime + 0.6f;
+            SetLabel(info, restore ? "Replace your farm\nwith this backup?" : "Replace your\nprevious backup?", Rose, 8.2f);
+            SetLabel(saveText, restore ? "Yes, restore" : "Yes, back up", Rose, 8f);
+            restoreButton.SetActive(true);
+            SetLabel(loadText, "Cancel", Brown, 8f);
+            SetLabel(footnote, restore ? "Your current farm\nwill be kept" : "On this device only", Brown, 7f);
+            return;
+        }
+        if (pending != null)
+        {
+            if (restore) { pending = null; RefreshOffline(); return; }
+            if (Time.unscaledTime < confirmAt) return;
+            restore = pending == "FarmRestore";
+            pending = null;
+        }
+        int restoredLevel = restore ? snapshot.Level : 0;
+        bool success = restore ? LocalFarm.Restore(snapshot.Stamp.Ticks) : LocalFarm.Backup();
+        if (!success)
+        {
+            RefreshOffline(restore ? "Restore failed.\nTry again." : "Could not save.\nTry again.", true);
+            return;
+        }
+        RefreshOffline(restore ? "Level " + restoredLevel + " restored\nTap Play" : "Backup saved");
+        if (restore && snapshot != null)
+            SetLabel(heading, "Saved backup", Brown, 10.5f);
+    }
+
 	protected override void StartOpen()
 	{
 		ResetUI();
@@ -110,6 +249,7 @@ public class ConfigDialog : DialogBase
 			}
 		}
 		SetSNSButton();
+		SetupOffline();
 	}
 
 	protected override void Open()
@@ -146,6 +286,14 @@ public class ConfigDialog : DialogBase
 	{
 		switch (iButton.name)
 		{
+		case "FarmRestore":
+		case "FarmBackup":
+			FarmButton(iButton.name);
+			return;
+		case "FrameRate":
+			LocalFarm.ToggleRate();
+			DisplayRate();
+			return;
 		case "BackButton":
 			BackButtonLogic();
 			break;
@@ -159,15 +307,17 @@ public class ConfigDialog : DialogBase
 			break;
 		case "SEButton":
 			Native.TrackPageView("/Config/SE");
-			m_SEButton.toggle();
+			if (m_SEButton != null && m_SEButton != m_SEButtonUS) m_SEButton.toggle();
 			m_SEButtonUS.toggle();
-			SaveButtonState(m_SEButton);
+			SaveButtonState(m_SEButtonUS);
+			PlayerPrefs.Save();
 			break;
 		case "BGMButton":
 			Native.TrackPageView("/Config/BGM");
-			m_BGMButton.toggle();
+			if (m_BGMButton != null && m_BGMButton != m_BGMButtonUS) m_BGMButton.toggle();
 			m_BGMButtonUS.toggle();
-			SaveButtonState(m_BGMButton);
+			SaveButtonState(m_BGMButtonUS);
+			PlayerPrefs.Save();
 			break;
 		case "PushButton":
 			Native.TrackPageView("/Config/Notification");

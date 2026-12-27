@@ -243,6 +243,9 @@ public class UIController : MonoBehaviour
 	private void Awake()
 	{
 		sInstance = this;
+		// This scene originally bound the counter to the RUBYOFFLINE status.
+		// Detach it before TextMeshHelper.Start can replace the loaded balance.
+		if (RubyCount != null) RubyCount.KeyString = string.Empty;
 		m_DialogListInternal.AddRange(m_DialogList);
 		GameObject gameObject = GameObject.Find("UI");
 		foreach (GameObject dialog in DialogList)
@@ -381,10 +384,14 @@ public class UIController : MonoBehaviour
 			m_FavoriteButton.SetActive(false);
 		}
 		m_FriendAddress.SetActive(false);
-		m_RubyIcon.transform.parent.gameObject.SetActive(false);
+		m_RubyIcon.transform.parent.gameObject.SetActive(true);
 		m_CoinIcon.transform.parent.gameObject.SetActive(true);
 		var addMoney = m_CoinIcon.transform.parent.Find("AddMoney");
-		if (addMoney != null) addMoney.gameObject.SetActive(false);
+		if (addMoney != null) addMoney.gameObject.SetActive(true);
+		var addRuby = m_RubyIcon.transform.parent.Find("AddRuby");
+		if (addRuby != null) addRuby.gameObject.SetActive(true);
+		if (RubyCount != null) RubyCount.transform.localPosition = new Vector3(-3f, 14f, -5f);
+		SetRuby(false);
 		SetEventCurrencyUI();
 	}
 
@@ -449,6 +456,7 @@ public class UIController : MonoBehaviour
 
 	public static void SetRuby(bool sound = true)
 	{
+		if (sInstance == null || sInstance.RubyCount == null || PlayerController.sInstance == null) return;
 		sInstance.RubyCount.SetText(PlayerController.GetRuby().ToString());
 		if (PlayerController.GetRuby() == -1)
 		{
@@ -555,6 +563,10 @@ public class UIController : MonoBehaviour
 		AllPopUpClose();
 		switch (text)
 		{
+		case "AddRuby":
+		case "AddMoney":
+			OpenDialog("DialogAddMoney");
+			return;
 		case "Friend":
 			OpenDialog("DialogCheckInviteMode");
 			return;
@@ -579,7 +591,7 @@ public class UIController : MonoBehaviour
 	{
 		switch (dialogName)
 		{
-			case "DialogAddMoney": case "DialogAddRuby": case "DialogChargeProtection":
+			case "DialogAddRuby": case "DialogChargeProtection":
 			case "DialogCheckInviteMode": case "DialogInvite": case "DialogAdvanced":
 			case "DialogPresentBox": case "DialogSerialInput": case "DialogWebView":
 			case "DialogScreenShot": case "DialogLineMatchingMenu": return;
@@ -1600,7 +1612,11 @@ public class UIController : MonoBehaviour
 
 	public static void FisheryPopUpClose()
 	{
-		FisheryBoatDialog.sInstance.CloseUI();
+		// The game and boot UI coexist while the farm loads.
+        var popup = sInstance != null ? sInstance.m_FisheryPopUp : null;
+        if (popup == null || !popup.activeSelf) return;
+        var panel = popup.GetComponent<FisheryBoatDialog>();
+        if (panel != null) panel.CloseUI();
 	}
 
 	public static void FisheryResultDialogOpen()

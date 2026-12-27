@@ -99,6 +99,8 @@ public class CautionDialog : DialogBase
 
 	private int m_RubyCount;
 
+	private ItemList m_MissingRecipe = ItemList.NONE;
+
 	private int m_AddSiloCount = 50;
 
 	private int m_AddBarnCount = 50;
@@ -239,18 +241,18 @@ public class CautionDialog : DialogBase
 				UIController.CloseDialog(base.name);
 				break;
 			case CautionType.SHORTAGE_FACILITY_ITEM:
-				UIController.OpenUseRubyDialog(m_RubyCount, ProcessingFacilityUI2.sInstance.gameObject, "shortage");
+				if (ProcessingFacilityUI2.isActive() && ProcessingFacilityUI2.sInstance.m_TargetItem == m_MissingRecipe
+					&& m_RubyCount > 0 && UseRubyDialog.MissingMaterialPrice(m_MissingRecipe) == m_RubyCount)
+					UIController.OpenUseRubyDialog(m_RubyCount, ProcessingFacilityUI2.sInstance.gameObject, "shortage");
 				UIController.CloseDialog(base.name);
 				break;
 			case CautionType.SHORTAGE_BOAT_FACILITY_ITEM:
-				UIController.OpenUseRubyDialog(m_RubyCount, FisheryManager.sInstance.gameObject, "shortageRepair");
+				if (FisheryController.sInstance.m_UsingBoat == m_MissingRecipe && m_RubyCount > 0
+					&& UseRubyDialog.MissingMaterialPrice(m_MissingRecipe) == m_RubyCount)
+					UIController.OpenUseRubyDialog(m_RubyCount, FisheryManager.sInstance.gameObject, "shortageRepair");
 				UIController.CloseDialog(base.name);
 				break;
 			}
-			break;
-		case "AddRuby":
-			UIController.OpenDialog("DialogAddRuby");
-			UIController.CloseDialog(base.name);
 			break;
 		}
 	}
@@ -291,6 +293,10 @@ public class CautionDialog : DialogBase
 		WebRequest.sInstance.sendLogData("[" + LogController.GenerateLogDataJson(5, (int)type, 0, text, null) + "]");
 		m_CautionType = type;
 		m_DataList = data;
+		// This dialog is reused after the large order hints and the ingredient list.
+		m_FacilityMaterialItems.gameObject.SetActive(false);
+		m_CautionText.transform.localPosition = new Vector3(0f, 7f, -1f);
+		m_RubyCountFont.transform.localPosition = new Vector3(35f, 18f, -5f);
 		m_Callback = callback;
 		ItemListParam itemList = GameController.sInstance.m_ItemList;
 		int num = 0;
@@ -365,7 +371,10 @@ public class CautionDialog : DialogBase
 				}
 				else
 				{
-					m_HintText.SetTextByKeyString("HINT1", true, string.Empty);
+					if (IsFreeSeed(objectName9))
+						m_HintText.SetText(FreeSeedHint(objectName9));
+					else
+						m_HintText.SetTextByKeyString("HINT1", true, string.Empty);
 					m_HintSprite.scale = m_DefaultHintSpriteSize;
 					SetHintSprite(m_HintSprite, "COMMON_SHOP");
 				}
@@ -407,129 +416,7 @@ public class CautionDialog : DialogBase
 			}
 			break;
 		case CautionType.SHORTAGE_BOAT_FACILITY_ITEM:
-			if (data != null)
-			{
-				SetTargetItem(false);
-				m_FacilityMaterialItems.gameObject.SetActive(true);
-				Vector3[] array2 = new Vector3[3]
-				{
-					new Vector3(-250f, 130f, -1f),
-					new Vector3(-85f, 130f, -1f),
-					new Vector3(85f, 130f, -1f)
-				};
-				switch (data.Count / 2)
-				{
-				case 1:
-					array2[0] = new Vector3(0f, 130f, -1f);
-					break;
-				case 2:
-					array2[0] = new Vector3(-85f, 130f, -1f);
-					array2[1] = new Vector3(85f, 130f, -1f);
-					break;
-				case 3:
-					array2[0] = new Vector3(-120f, 130f, -1f);
-					array2[1] = new Vector3(0f, 130f, -1f);
-					array2[2] = new Vector3(120f, 130f, -1f);
-					break;
-				}
-				int num6 = 0;
-				string text3 = string.Empty;
-				foreach (Transform facilityMaterialItem in m_FacilityMaterialItems)
-				{
-					if (data.ContainsKey(facilityMaterialItem.name))
-					{
-						ItemList objectName19 = itemList.Param[data[facilityMaterialItem.name]].ObjectName;
-						facilityMaterialItem.GetComponent<ItemIconSprite>().SetSprite(objectName19);
-						facilityMaterialItem.localPosition = array2[num6];
-						facilityMaterialItem.gameObject.SetActive(true);
-						text3 = text3 + GetShortageItemHintText(objectName19, true) + "\n";
-						num6++;
-						if (data.ContainsKey("ShortageCount" + facilityMaterialItem.name))
-						{
-							TextMeshHelper component2 = facilityMaterialItem.Find("CounterBorder/CounterText").GetComponent<TextMeshHelper>();
-							component2.SetText(data["ShortageCount" + facilityMaterialItem.name].ToString());
-						}
-					}
-					else
-					{
-						facilityMaterialItem.gameObject.SetActive(false);
-					}
-				}
-				if (num6 == 4)
-				{
-					m_HintText.GetComponent<TextMesh>().lineSpacing = 0.6f;
-					m_HintText.transform.localPosition = new Vector3(-280f, 5f, -0.1f);
-				}
-				else
-				{
-					m_HintText.GetComponent<TextMesh>().lineSpacing = 0.8f;
-				}
-				text3 = text3.Remove(text3.LastIndexOf("\n"));
-				m_CautionText.SetTextByKeyString("CAUTION7", true, string.Empty);
-				m_HintText.SetText(text3);
-				m_HintSprite.gameObject.SetActive(false);
-				m_RubyCount = 0;
-				ItemList usingBoat = FisheryController.sInstance.m_UsingBoat;
-				if (itemList.Param[(int)usingBoat].AnyThingShopType == ShopType.NONE)
-				{
-					ItemList material_2 = itemList.Param[(int)usingBoat].Material_0;
-					int num7 = 0;
-					for (int j = 0; j < 3; j++)
-					{
-						ItemList num8;
-						switch (j)
-						{
-						case 0:
-							num8 = itemList.Param[(int)usingBoat].Material_0;
-							break;
-						case 1:
-							num8 = itemList.Param[(int)usingBoat].Material_1;
-							break;
-						default:
-							num8 = itemList.Param[(int)usingBoat].Material_2;
-							break;
-						}
-						material_2 = num8;
-						int num9;
-						switch (j)
-						{
-						case 0:
-							num9 = itemList.Param[(int)usingBoat].MaterialCount_0;
-							break;
-						case 1:
-							num9 = itemList.Param[(int)usingBoat].MaterialCount_1;
-							break;
-						default:
-							num9 = itemList.Param[(int)usingBoat].MaterialCount_2;
-							break;
-						}
-						num7 = num9;
-						if (material_2 != ItemList.NONE && PlayerController.GetItemCount(material_2) < num7)
-						{
-							m_RubyCount += GameController.GetRubyPrice(material_2) * (num7 - PlayerController.GetItemCount(material_2));
-						}
-					}
-				}
-				else if (itemList.Param[(int)usingBoat].AnyThingShopType == ShopType.FLOWER)
-				{
-					Dictionary<ItemList, int> dictionary2 = FlowerBedSettingsUtil.I.LoadLotFloristGoods(usingBoat);
-					foreach (KeyValuePair<ItemList, int> item2 in dictionary2)
-					{
-						ItemList key2 = item2.Key;
-						int value2 = item2.Value;
-						if (key2 != ItemList.NONE && PlayerController.GetItemCount(key2) < value2)
-						{
-							m_RubyCount += GameController.GetRubyPrice(key2) * (value2 - PlayerController.GetItemCount(key2));
-						}
-					}
-				}
-				m_RubyCountFont.SetText(m_RubyCount.ToString());
-				m_UseRubyButton.SetActive(m_RubyCount > 0);
-			}
-			else
-			{
-				Debug.LogError(string.Concat("[CautionType.", type, "] Dialog Data is not found!!"));
-			}
+			if (data != null) ShowMissingIngredients(data, FisheryController.sInstance.m_UsingBoat);
 			break;
 		case CautionType.BOAT_IS_SAILING:
 			if (data != null)
@@ -554,8 +441,7 @@ public class CautionDialog : DialogBase
 			if (data != null)
 			{
 				m_TargetItem = itemList.Param[data["ItemId"]].ObjectName;
-				m_TargetItemSprite.SetSprite(m_TargetItem);
-				SetTargetItem(true, m_TargetItem);
+				SetTargetItem(true, m_TargetItem, data["NeedCount"] - PlayerController.GetItemCount(m_TargetItem));
 				SetFormatText(m_CautionText, GameString.GetString("CAUTION0"), new string[1] { m_TargetItem.ToString() });
 				m_HintText.SetText(GetShortageItemHintText(m_TargetItem));
 				switch (m_TargetItem)
@@ -658,7 +544,7 @@ public class CautionDialog : DialogBase
 			if (data != null)
 			{
 				ItemList objectName13 = itemList.Param[34].ObjectName;
-				SetTargetItem(true, objectName13, data["LostMoney"]);
+				SetTargetItem(true, objectName13, -1);
 				SetFormatText(m_CautionText, GameString.GetString("CAUTION5"), new string[1] { data["LostMoney"].ToString() });
 				m_HintText.SetTextByKeyString("HINT3", true, string.Empty);
 				m_HintSprite.scale = m_DefaultHintSpriteSize;
@@ -673,15 +559,12 @@ public class CautionDialog : DialogBase
 			if (data != null)
 			{
 				m_HintSprite.gameObject.SetActive(false);
-				m_HintText.gameObject.SetActive(false);
 				m_HintIcon.gameObject.SetActive(false);
-				m_AddRubyButton.SetActive(true);
-				m_AddRubyButton.transform.Find("RubyText").GetComponent<TextMeshHelper>().SetTextByKeyString("RUBYSHOP", true, string.Empty);
-				ItemList objectName6 = itemList.Param[33].ObjectName;
-				SetTargetItem(true, objectName6, data["LostRuby"]);
+				m_AddRubyButton.SetActive(false);
+				SetTargetItem(true, ItemList.RUBY, -1);
 				SetFormatText(m_CautionText, GameString.GetString("CAUTION6"), new string[1] { data["LostRuby"].ToString() });
-				m_HintText.SetTextByKeyString("HINT9", true, string.Empty);
-				m_HintSprite.gameObject.SetActive(false);
+				m_HintText.gameObject.SetActive(true);
+				m_HintText.SetText("Earn a ruby each time you level up.");
 			}
 			else
 			{
@@ -689,137 +572,7 @@ public class CautionDialog : DialogBase
 			}
 			break;
 		case CautionType.SHORTAGE_FACILITY_ITEM:
-			if (data != null)
-			{
-				SetTargetItem(false);
-				m_FacilityMaterialItems.gameObject.SetActive(true);
-				Vector3[] array = new Vector3[4]
-				{
-					new Vector3(-250f, 130f, -1f),
-					new Vector3(-85f, 130f, -1f),
-					new Vector3(85f, 130f, -1f),
-					new Vector3(250f, 130f, -1f)
-				};
-				switch (data.Count / 2)
-				{
-				case 1:
-					array[0] = new Vector3(0f, 130f, -1f);
-					break;
-				case 2:
-					array[0] = new Vector3(-85f, 130f, -1f);
-					array[1] = new Vector3(85f, 130f, -1f);
-					break;
-				case 3:
-					array[0] = new Vector3(-120f, 130f, -1f);
-					array[1] = new Vector3(0f, 130f, -1f);
-					array[2] = new Vector3(120f, 130f, -1f);
-					break;
-				}
-				int num2 = 0;
-				string text2 = string.Empty;
-				foreach (Transform facilityMaterialItem2 in m_FacilityMaterialItems)
-				{
-					if (data.ContainsKey(facilityMaterialItem2.name))
-					{
-						ItemList objectName10 = itemList.Param[data[facilityMaterialItem2.name]].ObjectName;
-						facilityMaterialItem2.GetComponent<ItemIconSprite>().SetSprite(objectName10);
-						facilityMaterialItem2.localPosition = array[num2];
-						facilityMaterialItem2.gameObject.SetActive(true);
-						facilityMaterialItem2.GetComponent<Renderer>().enabled = false;
-						text2 = text2 + GetShortageItemHintText(objectName10, true) + "\n";
-						num2++;
-						if (data.ContainsKey("ShortageCount" + facilityMaterialItem2.name))
-						{
-							TextMeshHelper component = facilityMaterialItem2.Find("CounterBorder/CounterText").GetComponent<TextMeshHelper>();
-							component.SetText(data["ShortageCount" + facilityMaterialItem2.name].ToString());
-						}
-					}
-					else
-					{
-						facilityMaterialItem2.gameObject.SetActive(false);
-					}
-				}
-				if (num2 == 4)
-				{
-					m_HintText.GetComponent<TextMesh>().lineSpacing = 0.6f;
-					m_HintText.transform.localPosition = new Vector3(-280f, 5f, -0.1f);
-				}
-				else
-				{
-					m_HintText.GetComponent<TextMesh>().lineSpacing = 0.8f;
-				}
-				text2 = text2.Remove(text2.LastIndexOf("\n"));
-				m_CautionText.SetTextByKeyString("CAUTION7", true, string.Empty);
-				m_HintText.SetText(text2);
-				m_HintSprite.gameObject.SetActive(false);
-				m_RubyCount = 0;
-				ItemList targetItem = ProcessingFacilityUI2.sInstance.m_TargetItem;
-				if (itemList.Param[(int)targetItem].AnyThingShopType == ShopType.NONE)
-				{
-					ItemList material_ = itemList.Param[(int)targetItem].Material_0;
-					int num3 = 0;
-					for (int i = 0; i < 4; i++)
-					{
-						ItemList num4;
-						switch (i)
-						{
-						case 0:
-							num4 = itemList.Param[(int)targetItem].Material_0;
-							break;
-						case 1:
-							num4 = itemList.Param[(int)targetItem].Material_1;
-							break;
-						case 2:
-							num4 = itemList.Param[(int)targetItem].Material_2;
-							break;
-						default:
-							num4 = itemList.Param[(int)targetItem].Material_3;
-							break;
-						}
-						material_ = num4;
-						int num5;
-						switch (i)
-						{
-						case 0:
-							num5 = itemList.Param[(int)targetItem].MaterialCount_0;
-							break;
-						case 1:
-							num5 = itemList.Param[(int)targetItem].MaterialCount_1;
-							break;
-						case 2:
-							num5 = itemList.Param[(int)targetItem].MaterialCount_2;
-							break;
-						default:
-							num5 = itemList.Param[(int)targetItem].MaterialCount_3;
-							break;
-						}
-						num3 = num5;
-						if (material_ != ItemList.NONE && PlayerController.GetItemCount(material_) < num3)
-						{
-							m_RubyCount += GameController.GetRubyPrice(material_) * (num3 - PlayerController.GetItemCount(material_));
-						}
-					}
-				}
-				else if (itemList.Param[(int)targetItem].AnyThingShopType == ShopType.FLOWER)
-				{
-					Dictionary<ItemList, int> dictionary = FlowerBedSettingsUtil.I.LoadLotFloristGoods(targetItem);
-					foreach (KeyValuePair<ItemList, int> item3 in dictionary)
-					{
-						ItemList key = item3.Key;
-						int value = item3.Value;
-						if (key != ItemList.NONE && PlayerController.GetItemCount(key) < value)
-						{
-							m_RubyCount += GameController.GetRubyPrice(key) * (value - PlayerController.GetItemCount(key));
-						}
-					}
-				}
-				m_RubyCountFont.SetText(m_RubyCount.ToString());
-				m_UseRubyButton.SetActive(m_RubyCount > 0);
-			}
-			else
-			{
-				Debug.LogError(string.Concat("[CautionType.", type, "] Dialog Data is not found!!"));
-			}
+			if (data != null) ShowMissingIngredients(data, ProcessingFacilityUI2.sInstance.m_TargetItem);
 			break;
 		case CautionType.FULL_FACILITY:
 			if (data != null)
@@ -1062,8 +815,72 @@ public class CautionDialog : DialogBase
 		m_HintText.SetText(text);
 	}
 
+	private static bool IsFreeSeed(ItemList item)
+	{
+		return (item == ItemList.WHEAT || item == ItemList.ASTRAGALUS)
+			&& PlayerController.GetItemCount(item) == 0 && GameController.GetFieldItemCount(item) == 0;
+	}
+
+	private static string FreeSeedHint(ItemList item)
+	{
+		return "Get " + ShopDialog.SeedPackSize + " free " + GameString.GetString(item.ToString()) + " at the shop!";
+	}
+
+	private static void ShowCount(TextMeshHelper label, int count)
+	{
+		Transform badge = label.transform.parent;
+		badge.gameObject.SetActive(count > 0);
+		if (count <= 0) return;
+		string text = count.ToString();
+		var border = badge.GetComponent<exSpriteBorder>();
+		if (border != null) border.width = Mathf.Max(80, 36 + text.Length * 21);
+		// The original prefab put the digits in exactly the same plane as the border.
+		label.transform.localPosition = new Vector3(0f, 10f, -2f);
+		label.Color = new Color(0.83f, 0.09f, 0.15f);
+		label.gameObject.SetActive(true);
+		label.GetComponent<Renderer>().enabled = true;
+		label.SetText(text);
+	}
+
+	private void ShowMissingIngredients(Dictionary<string, int> data, ItemList product)
+	{
+		m_MissingRecipe = product;
+		SetTargetItem(false);
+		m_FacilityMaterialItems.gameObject.SetActive(true);
+		var hints = new List<string>();
+		int visible = 0;
+		foreach (Transform slot in m_FacilityMaterialItems)
+			if (data.ContainsKey(slot.name)) visible++;
+		foreach (Transform slot in m_FacilityMaterialItems)
+		{
+			int id;
+			if (!data.TryGetValue(slot.name, out id))
+			{
+				slot.gameObject.SetActive(false);
+				continue;
+			}
+			var item = GameController.sInstance.m_ItemList.Param[id].ObjectName;
+			slot.gameObject.SetActive(true);
+			slot.localPosition = new Vector3(170f * (hints.Count - 0.5f * (visible - 1)), 130f, -1f);
+			slot.GetComponent<ItemIconSprite>().SetSprite(item);
+			int count;
+			data.TryGetValue("ShortageCount" + slot.name, out count);
+			ShowCount(slot.Find("CounterBorder/CounterText").GetComponent<TextMeshHelper>(), count);
+			hints.Add(GetShortageItemHintText(item, true) ?? GameString.GetString(item.ToString()));
+		}
+		m_HintText.GetComponent<TextMesh>().lineSpacing = visible >= 4 ? 0.6f : 0.8f;
+		m_HintText.transform.localPosition = new Vector3(-280f, 9f, -1f);
+		m_CautionText.SetTextByKeyString("CAUTION7", true, string.Empty);
+		m_HintText.SetText(string.Join("\n", hints));
+		m_HintSprite.gameObject.SetActive(false);
+		m_RubyCount = UseRubyDialog.MissingMaterialPrice(product);
+		m_RubyCountFont.SetText(m_RubyCount.ToString());
+		m_UseRubyButton.SetActive(m_RubyCount > 0);
+	}
+
 	private string GetShortageItemHintText(ItemList targetItem, bool isFacilityHintText = false)
 	{
+		if (IsFreeSeed(targetItem)) return FreeSeedHint(targetItem);
 		ItemListParam itemList = GameController.sInstance.m_ItemList;
 		switch (targetItem)
 		{
@@ -1301,17 +1118,7 @@ public class CautionDialog : DialogBase
 			m_TargetItemSprite.gameObject.SetActive(false);
 			return;
 		}
-		if (count < 0)
-		{
-			m_TargetItemCounterBorder.gameObject.SetActive(false);
-		}
-		else
-		{
-			m_TargetItemCount.Color = Color.red;
-			m_TargetItemCount.SetText(count.ToString());
-			m_TargetItemCount.transform.parent.gameObject.SetActive(true);
-			m_TargetItemCounterBorder.width = 90 + count.ToString().Length * 15;
-		}
+		ShowCount(m_TargetItemCount, count);
 		m_TargetItemSprite.SetColor(Color.white);
 		m_TargetItemSprite.SetSprite(item);
 		m_TargetItemSprite.gameObject.SetActive(true);
@@ -1324,17 +1131,7 @@ public class CautionDialog : DialogBase
 			m_TargetItemSprite.gameObject.SetActive(false);
 			return;
 		}
-		if (count < 0)
-		{
-			m_TargetItemCounterBorder.gameObject.SetActive(false);
-		}
-		else
-		{
-			m_TargetItemCount.Color = Color.red;
-			m_TargetItemCount.SetText(count.ToString());
-			m_TargetItemCount.transform.parent.gameObject.SetActive(true);
-			m_TargetItemCounterBorder.width = 90 + count.ToString().Length * 15;
-		}
+		ShowCount(m_TargetItemCount, count);
 		m_TargetItemSprite.SetColor(Color.white);
 		m_TargetItemSprite.SetImage(key);
 		m_TargetItemSprite.gameObject.SetActive(true);

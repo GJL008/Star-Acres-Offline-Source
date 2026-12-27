@@ -35,15 +35,9 @@ public class ProcessingFacilityManager : MonoBehaviour
 
 	public float m_WaitTime;
 
-	private bool m_CountDownStartFlag;
-
-	private bool m_ShortTimeFlag;
-
-	private bool m_ShortTimeAllFlag;
-
 	public exSprite[] m_CompletionItem = new exSprite[9];
 
-	private int m_CompletionItemCount;
+	private const int CompletionCapacity = 9;
 
 	private List<ItemList> m_CompletionItemList = new List<ItemList>();
 
@@ -224,6 +218,14 @@ public class ProcessingFacilityManager : MonoBehaviour
 
 	public void StartSet()
 	{
+		// An interrupted UI restore used to mark a queued recipe as an unopened building.
+		// A facility cannot legitimately accept a recipe before it is open.
+		if (IsBaking || HasCompletedItem)
+		{
+			m_BuildingStartTime = 0L;
+			m_BuildingFlag = false;
+			m_BuildingCompletionFlag = false;
+		}
 		if (m_BuildingStartTime != 0L || GetBuildingCompletionFlag())
 		{
 			PurchaseSet();
@@ -245,7 +247,8 @@ public class ProcessingFacilityManager : MonoBehaviour
 			}
 			return;
 		}
-		if (m_CookingStartTime != 0L && m_WaitItemList.Count > 0)
+		SetCompletionItemIcon();
+		if (IsBaking)
 		{
 			foreach (Transform item in base.transform)
 			{
@@ -254,26 +257,15 @@ public class ProcessingFacilityManager : MonoBehaviour
 			m_ThisSprite.SetSprite(m_ThisSprite.atlas, m_ThisSprite.atlas.GetIndexByName(m_SpriteName));
 			StopWorking();
 			StopWorkingCat();
-			ItemListParam itemList3 = GameController.sInstance.m_ItemList;
-			for (int j = 0; j < m_WaitItemList.Count; j++)
-			{
-				if (itemList3.Param[(int)GetWaitItemList()[j]].NewFacilityId == m_ProcessingFacilityId)
-				{
-					m_WaitTimeList.Add(itemList3.Param[(int)GetWaitItemList()[j]].NewWaitTime);
-				}
-				else
-				{
-					m_WaitTimeList.Add(itemList3.Param[(int)GetWaitItemList()[j]].WaitTime);
-				}
-			}
-			m_WaitTime = m_WaitTimeList[0];
-			m_CountDownStartFlag = true;
+			RebuildQueue();
+			LogCooking("restored", m_WaitItemList[0]);
 			SetBuildingCover(false);
 			Character waitingChara = CatController.ResumeFacility(base.gameObject);
 			m_WaitingChara = waitingChara;
 			StopRunAnimation();
 			return;
 		}
+		m_CookingStartTime = 0L;
 		foreach (Transform item2 in base.transform)
 		{
 			item2.gameObject.SetActive(true);
@@ -286,33 +278,16 @@ public class ProcessingFacilityManager : MonoBehaviour
 
 	private void Update()
 	{
-		if (m_BuildingCover != null && m_BuildingIcon != null && m_BuildingCover.activeInHierarchy && m_BuildingIcon.IsLoadComplete())
-		{
-			DynamicSpriteManager.NotifyBlitComplete(m_BuildingIcon);
-			m_BuildingIcon.GetComponent<Renderer>().enabled = true;
-		}
+		// Advance game state even when the popup is hidden, the old atlas
+		// loader is idle, or a renderer hasn't been created yet.
+		if (FriendIslandController.In()) return;
+		if (IsBaking) ItemCountDown();
+		if (m_BuildingFlag) BuildingCountDown();
+		if (m_BuildingCover != null && m_BuildingCover.activeInHierarchy)
+			UpdateDynamicSprite(m_BuildingIcon);
 		DisableWorkSpriteChara();
-		exSprite[] completionItem = m_CompletionItem;
-		foreach (exSprite exSprite2 in completionItem)
-		{
-			if (exSprite2.enabled && exSprite2.gameObject.activeInHierarchy && exSprite2.IsLoadComplete())
-			{
-				DynamicSpriteManager.NotifyBlitComplete(exSprite2);
-				exSprite2.GetComponent<Renderer>().enabled = true;
-			}
-		}
-		if (FriendIslandController.In())
-		{
-			return;
-		}
-		if (m_CountDownStartFlag)
-		{
-			ItemCountDown();
-		}
-		if (m_BuildingFlag)
-		{
-			BuildingCountDown();
-		}
+		for (int i = 0; i < m_CompletionItemList.Count && i < m_CompletionItem.Length; ++i)
+			UpdateDynamicSprite(m_CompletionItem[i]);
 		if (m_GoRunFlag)
 		{
 			if (m_FrontFlag)
@@ -490,82 +465,101 @@ public class ProcessingFacilityManager : MonoBehaviour
 		m_ItemMenuList.Sort(new ItemMenuComparer());
 	}
 
+	private static void UpdateDynamicSprite(exSprite sprite)
+	{
+		if (!sprite || !sprite.isActiveAndEnabled || !sprite.IsDynamic || !sprite.IsLoadComplete()) return;
+		if (DynamicSpriteManager.NotifyBlitComplete(sprite))
+			sprite.GetComponent<Renderer>().enabled = true;
+	}
+
+	private float Duration(ItemList item)
+	{
+		var recipe = GameController.sInstance.m_ItemList.Param[(int)item];
+		return recipe.NewFacilityId == m_ProcessingFacilityId && recipe.NewWaitTime > 0f
+			? recipe.NewWaitTime : recipe.WaitTime;
+	}
+
+	private void RebuildQueue()
+	{
+		m_WaitTimeList.Clear();
+		foreach (ItemList item in m_WaitItemList) m_WaitTimeList.Add(Duration(item));
+		m_WaitTime = m_WaitTimeList[0];
+		if (m_CookingStartTime <= 0L) m_CookingStartTime = GameController.GetNowTime();
+	}
+
+	private void LogCooking(string operation, ItemList item)
+	{
+		UnityEngine.Debug.Log("Offline cook " + operation + " " + name + " item=" + item
+			+ " queued=" + m_WaitItemList.Count + " ready=" + m_CompletionItemList.Count
+			+ " stock=" + PlayerController.GetItemCount(item) + " seconds=" + m_WaitTime);
+	}
+
+	public bool CanQueueNow()
+	{
+		return !IsBuilding && !m_BuildingCompletionFlag
+			&& m_WaitItemList.Count < GetFacilityReservableCount()
+			&& m_WaitItemList.Count + m_CompletionItemList.Count < CompletionCapacity;
+	}
+
+	public bool HasAvailableWorker()
+	{
+		if (CatController.IsAlreadyWorking(gameObject)) return true;
+		// The free count can change before the returning cat rejoins the free box.
+		return PlayerController.GetFreeCatCount() > 0
+			&& CatController.GetNearFreeCat(transform.localPosition, 1).Length != 0;
+	}
+
+	public static Dictionary<ItemList, int> RecipeIngredients(ItemList item)
+	{
+		var recipe = GameController.sInstance.m_ItemList.Param[(int)item];
+		if (recipe.AnyThingShopType == ShopType.FLOWER)
+			return FlowerBedSettingsUtil.I.LoadLotFloristGoods(item);
+		var ingredients = new Dictionary<ItemList, int>();
+		AddIngredient(ingredients, recipe.Material_0, recipe.MaterialCount_0);
+		AddIngredient(ingredients, recipe.Material_1, recipe.MaterialCount_1);
+		AddIngredient(ingredients, recipe.Material_2, recipe.MaterialCount_2);
+		AddIngredient(ingredients, recipe.Material_3, recipe.MaterialCount_3);
+		return ingredients;
+	}
+
+	private static void AddIngredient(Dictionary<ItemList, int> ingredients, ItemList item, int count)
+	{
+		if (item == ItemList.NONE || count <= 0) return;
+		int prev;
+		ingredients.TryGetValue(item, out prev);
+		ingredients[item] = prev + count;
+	}
+
 	public bool SetItem(int itemIndex)
 	{
-		ItemListParam itemList = GameController.sInstance.m_ItemList;
-		bool flag = true;
-		Dictionary<ItemList, int> dictionary = new Dictionary<ItemList, int>();
-		Dictionary<ItemList, int> dictionary2 = new Dictionary<ItemList, int>();
-		if (itemList.Param[itemIndex].AnyThingShopType == ShopType.NONE)
-		{
-			if (itemList.Param[itemIndex].Material_0 != ItemList.NONE)
-			{
-				flag = PlayerController.AddItemCount(itemList.Param[itemIndex].Material_0, -itemList.Param[itemIndex].MaterialCount_0);
-				dictionary.Add(itemList.Param[itemIndex].Material_0, itemList.Param[itemIndex].MaterialCount_0);
-			}
-			if (flag && itemList.Param[itemIndex].Material_1 != ItemList.NONE)
-			{
-				flag = PlayerController.AddItemCount(itemList.Param[itemIndex].Material_1, -itemList.Param[itemIndex].MaterialCount_1);
-				dictionary.Add(itemList.Param[itemIndex].Material_1, itemList.Param[itemIndex].MaterialCount_1);
-			}
-			if (flag && itemList.Param[itemIndex].Material_2 != ItemList.NONE)
-			{
-				flag = PlayerController.AddItemCount(itemList.Param[itemIndex].Material_2, -itemList.Param[itemIndex].MaterialCount_2);
-				dictionary.Add(itemList.Param[itemIndex].Material_2, itemList.Param[itemIndex].MaterialCount_2);
-			}
-			if (flag && itemList.Param[itemIndex].Material_3 != ItemList.NONE)
-			{
-				flag = PlayerController.AddItemCount(itemList.Param[itemIndex].Material_3, -itemList.Param[itemIndex].MaterialCount_3);
-				dictionary.Add(itemList.Param[itemIndex].Material_3, itemList.Param[itemIndex].MaterialCount_3);
-			}
-		}
-		else
-		{
-			if (itemList.Param[itemIndex].AnyThingShopType != ShopType.FLOWER)
-			{
-				Debug.LogError("!!!!!! Invalid Request !!!!!!");
+		if (!CanQueueNow() || itemIndex < 0 || itemIndex >= GameController.sInstance.m_ItemList.Param.Length) return false;
+		var item = (ItemList)itemIndex;
+		var recipe = GameController.sInstance.m_ItemList.Param[itemIndex];
+		if (recipe.FacilityId != m_ProcessingFacilityId && recipe.NewFacilityId != m_ProcessingFacilityId)
+			return false;
+		if (recipe.AnyThingShopType != ShopType.NONE && recipe.AnyThingShopType != ShopType.FLOWER)
+			return false;
+		var ingredients = RecipeIngredients(item);
+		foreach (var ingredient in ingredients)
+			if (ingredient.Key != ItemList.NONE && PlayerController.GetItemCount(ingredient.Key) < ingredient.Value)
 				return false;
-			}
-			Dictionary<ItemList, int> dictionary3 = FlowerBedSettingsUtil.I.LoadLotFloristGoods((ItemList)itemIndex);
-			foreach (KeyValuePair<ItemList, int> item in dictionary3)
-			{
-				if (flag && item.Key != ItemList.NONE)
-				{
-					flag = PlayerController.AddItemCount(item.Key, -1 * item.Value);
-					dictionary.Add(item.Key, item.Value);
-				}
-			}
-		}
-		for (int i = 0; i < m_ItemMenuList.Count; i++)
+		foreach (var ingredient in ingredients)
+			if (ingredient.Key != ItemList.NONE && ingredient.Value > 0)
+				PlayerController.AddItemCount(ingredient.Key, -ingredient.Value);
+
+		// Keep both lists and the persisted start tick consistent before any
+		// optional popup, sprite, cat animation or inventory refresh runs.
+		if (!IsBaking)
 		{
-			if (itemList.Param[(int)m_ItemMenuList[i]].IsUnlockedLevel && FishingController.IsUnlockBait(m_ItemMenuList[i]) && EL_Singleton<FunctionController>.GetInstance().IsFunctionUnlocked(itemList.Param[(int)m_ItemMenuList[i]].FunctionType) && itemList.Param[(int)m_ItemMenuList[i]].UnLockFishingLevel <= FishingController.GetLevel())
-			{
-				dictionary2.Add(m_ItemMenuList[i], PlayerController.GetItemCount(m_ItemMenuList[i]));
-			}
+			m_CookingStartTime = GameController.GetNowTime();
+			m_DeltaTime = m_FixedTime = 0f;
 		}
-		ShutterParentManager.sInstance.SetStepSort(true, dictionary, dictionary2);
-		ShutterNormalManager.sInstance.SetInnerShutter(dictionary, dictionary2);
-		if (flag)
-		{
-			if (m_WaitItemList.Count == 0)
-			{
-				m_CookingStartTime = GameController.GetNowTime();
-			}
-			m_WaitItemList.Add((ItemList)itemIndex);
-			UIController.SetFacilityReserve(m_WaitItemList, this);
-			if (itemList.Param[itemIndex].NewFacilityId == m_ProcessingFacilityId)
-			{
-				m_WaitTimeList.Add(itemList.Param[itemIndex].NewWaitTime);
-			}
-			else
-			{
-				m_WaitTimeList.Add(itemList.Param[itemIndex].WaitTime);
-			}
-			m_WaitTime = m_WaitTimeList[0];
-			m_CountDownStartFlag = true;
-			return true;
-		}
-		return false;
+		m_WaitItemList.Add(item);
+		m_WaitTimeList.Add(Duration(item));
+		m_WaitTime = m_WaitTimeList[0];
+		AutoSave.SaveWhenNextFrame();
+		LogCooking("queued", item);
+		return true;
 	}
 
 	public List<ItemList> GetWaitItemList()
@@ -575,81 +569,99 @@ public class ProcessingFacilityManager : MonoBehaviour
 
 	public void AddWaitItemList(int framecount, ItemList item)
 	{
-		if (m_WaitItemList.Count < 9)
+		if (item != ItemList.NONE && m_WaitItemList.Count < CompletionCapacity)
 		{
-			m_WaitItemList.Insert(framecount, item);
+			m_WaitItemList.Insert(Mathf.Clamp(framecount, 0, m_WaitItemList.Count), item);
 		}
 	}
 
 	public void ItemCountDown()
 	{
-		m_DeltaTime = GameController.GetDiffTime(m_CookingStartTime);
-		m_FixedTime = GameController.GetDiffTime(m_CookingStartTime);
-		if (m_DeltaTime < 0f)
+		AdvanceQueue(false, false);
+	}
+
+	public void FinishQueueNow(bool all)
+	{
+		AdvanceQueue(true, all);
+	}
+
+	private void AdvanceQueue(bool instant, bool all)
+	{
+		if (!IsBaking) return;
+		if (m_WaitTimeList.Count != m_WaitItemList.Count || m_CookingStartTime <= 0L)
+			RebuildQueue();
+
+		long now = GameController.GetNowTime();
+		if (m_CookingStartTime > now) m_CookingStartTime = now;
+		bool changed = false;
+		while (IsBaking)
 		{
-			m_CookingStartTime = GameController.GetNowTime();
-		}
-		if (!(m_DeltaTime >= m_WaitTime) && !m_ShortTimeFlag)
-		{
-			return;
-		}
-		m_CountDownStartFlag = false;
-		m_DeltaTime = 0f;
-		UIController.NotifyTimerFinished();
-		SetCompletionItem(m_WaitItemList[0]);
-		m_WaitItemList.Remove(m_WaitItemList[0]);
-		UIController.SetFacilityReserve(m_WaitItemList, this);
-		m_WaitTimeList.Remove(m_WaitTimeList[0]);
-		if (m_WaitTimeList.Count == 0)
-		{
-			FinishWorkingCat();
-		}
-		if (m_WaitItemList.Count > 0 && m_WaitTimeList.Count > 0)
-		{
-			m_CountDownStartFlag = true;
-			m_CookingStartTime = ((!m_ShortTimeFlag) ? (m_CookingStartTime + (long)(m_WaitTime * 1000f * 1000f * 10f)) : GameController.GetNowTime());
 			m_WaitTime = m_WaitTimeList[0];
-			if (!m_ShortTimeAllFlag)
-			{
-				m_ShortTimeFlag = false;
-			}
+			long duration = (long)Math.Round(m_WaitTime * (double)TimeSpan.TicksPerSecond);
+			long elapsed = now - m_CookingStartTime;
+			m_DeltaTime = m_FixedTime = Mathf.Min(m_WaitTime, elapsed / TimeSpan.TicksPerSecond);
+			if ((!instant && elapsed < duration) || m_CompletionItemList.Count >= CompletionCapacity)
+				break;
+			var item = m_WaitItemList[0];
+			m_CompletionItemList.Add(item);
+			m_WaitItemList.RemoveAt(0);
+			m_WaitTimeList.RemoveAt(0);
+			// Natural completion carries elapsed time through the queue. A
+			// paid skip must not shorten the next recipe without a second cost.
+			m_CookingStartTime = !IsBaking ? 0L : instant ? now : m_CookingStartTime + duration;
+			m_WaitTime = IsBaking ? m_WaitTimeList[0] : 0f;
+			m_DeltaTime = m_FixedTime = 0f;
+			changed = true;
+			LogCooking("ready", item);
+			if (instant && !all) break;
 		}
-		else
+		if (!changed) return;
+
+		AutoSave.SaveWhenNextFrame();
+		if (!IsBaking) FinishWorkingCat();
+		SetCompletionItemIcon();
+		// Never instantiate a hidden dialog while loading a save.
+		if (ProcessingFacilityUI2.isActive() && ProcessingFacilityUI2.sInstance.m_FacilityManager == this)
 		{
-			m_ShortTimeFlag = false;
-			m_ShortTimeAllFlag = false;
+			UIController.NotifyTimerFinished();
+			UIController.CloseMineFacilityUI(this);
 		}
 	}
 
 	public int GetFacilityReservableCount()
 	{
-		return PlayerController.GetFacilityReservableCount(m_ProcessingFacilityId);
+		int count = PlayerController.GetFacilityReservableCount(m_ProcessingFacilityId);
+		if (count <= 0 || count > CompletionCapacity)
+		{
+			// Repair invalid counts from incomplete saves. New islands start with three slots.
+			count = count <= 0 ? 3 : CompletionCapacity;
+			PlayerController.sInstance.m_FacilityCount[m_ProcessingFacilityId] = count;
+		}
+		return count;
 	}
 
 	public void AddFacilityCount()
 	{
-		PlayerController.AddFacilityCount(m_ProcessingFacilityId);
+		if (GetFacilityReservableCount() < CompletionCapacity)
+			PlayerController.AddFacilityCount(m_ProcessingFacilityId);
 	}
 
 	public void SetShortTimeFlag()
 	{
-		m_ShortTimeFlag = true;
+		FinishQueueNow(false);
 	}
 
 	public void SetShortTimeAllFlag()
 	{
-		m_ShortTimeFlag = true;
-		m_ShortTimeAllFlag = true;
+		FinishQueueNow(true);
 	}
 
+	// SaveDataManager loads all completed dishes before calling StartSet().
+	// Defer visuals until the whole queue has been restored.
 	public void SetCompletionItem(ItemList item)
 	{
-		if (m_CompletionItemList.Count < 9)
-		{
+		if (item != ItemList.NONE && m_CompletionItemList.Count < CompletionCapacity)
 			m_CompletionItemList.Add(item);
-			SetCompletionItemIcon();
-			UIController.CloseMineFacilityUI(this);
-		}
 	}
 
 	public List<ItemList> GetCompletionItemList()
@@ -659,20 +671,22 @@ public class ProcessingFacilityManager : MonoBehaviour
 
 	public void SetCompletionItemIcon()
 	{
-		for (int i = 0; i < m_CompletionItem.Length; i++)
+		for (int i = 0; i < m_CompletionItem.Length; ++i)
 		{
-			m_CompletionItem[i].gameObject.SetActive(false);
-		}
-		for (int j = 0; j < m_CompletionItemList.Count; j++)
-		{
-			m_CompletionItem[j].gameObject.SetActive(true);
-			m_CompletionItem[j].CancelLoad();
-			SpriteUtility.SetItemSprite(m_CompletionItem[j], m_CompletionItemList[j]);
-			m_CompletionItem[j].LoadDynamicSprite();
-		}
-		if (GetCompletionItemCount() == m_CompletionItem.Length)
-		{
-			UIController.CloseFacility();
+			exSprite icon = m_CompletionItem[i];
+			if (!icon) continue;
+			bool ready = i < m_CompletionItemList.Count;
+			icon.gameObject.SetActive(ready);
+			if (!ready) continue;
+			icon.CancelLoad();
+			SpriteUtility.SetItemSprite(icon, m_CompletionItemList[i]);
+			if (icon.IsDynamic)
+				icon.LoadDynamicSprite();
+			else
+			{
+				var renderer = icon.GetComponent<Renderer>();
+				if (renderer != null) renderer.enabled = true;
+			}
 		}
 	}
 
@@ -685,9 +699,11 @@ public class ProcessingFacilityManager : MonoBehaviour
 		{
 			return;
 		}
-		AchievementController.sInstance.CountUpFacility(base.gameObject.name, num);
-		m_CompletionItemList.Remove(m_CompletionItemList[0]);
+		m_CompletionItemList.RemoveAt(0);
+		AutoSave.SaveWhenNextFrame();
+		LogCooking("collected", itemName);
 		SetCompletionItemIcon();
+		AchievementController.sInstance.CountUpFacility(base.gameObject.name, num);
 		StartCoroutine(CreateGetItem(itemName, num));
 		if (innerClass.ShopType == ShopType.FISHINGBAIT)
 		{
@@ -695,14 +711,18 @@ public class ProcessingFacilityManager : MonoBehaviour
 		}
 		for (int i = 0; i < m_ExpStarList.Length; i++)
 		{
-			if (!m_ExpStarList[i].activeSelf)
-			{
-				m_ExpStarList[i].SetActive(true);
-				m_ExpStarList[i].GetComponent<ExperienceStar>().m_GrowItem = innerClass.ObjectName;
-				PlayerController.AddExperience(innerClass.ExperiencePoint);
-				break;
-			}
+			var star = m_ExpStarList[i];
+			if (star == null || star.activeSelf) continue;
+			var effect = star.GetComponent<ExperienceStar>();
+			if (effect == null) continue;
+			effect.m_GrowItem = innerClass.ObjectName;
+			star.SetActive(true);
+			PlayerController.AddExperience(innerClass.ExperiencePoint);
+			return;
 		}
+		// Rapid collections can occupy all visual star slots.
+		PlayerController.AddExperience(innerClass.ExperiencePoint);
+		PlayerController.AddDummyExperience(innerClass.ExperiencePoint);
 	}
 
 	private IEnumerator CreateGetItem(ItemList itemName, int count)
@@ -721,15 +741,7 @@ public class ProcessingFacilityManager : MonoBehaviour
 
 	public int GetCompletionItemCount()
 	{
-		int num = 0;
-		for (int i = 0; i < m_CompletionItem.Length; i++)
-		{
-			if (m_CompletionItem[i].gameObject.activeSelf)
-			{
-				num++;
-			}
-		}
-		return num;
+		return m_CompletionItemList.Count;
 	}
 
 	public void SetBuilding()
@@ -774,15 +786,9 @@ public class ProcessingFacilityManager : MonoBehaviour
 
 	public int GetRemainingTime()
 	{
-		int num = 0;
-		if (m_WaitTimeList.Count > 0)
-		{
-			for (int i = 0; i < m_WaitTimeList.Count; i++)
-			{
-				num += (int)m_WaitTimeList[i];
-			}
-		}
-		return num;
+		float seconds = -m_DeltaTime;
+		foreach (float duration in m_WaitTimeList) seconds += duration;
+		return Mathf.Max(0, Mathf.CeilToInt(seconds));
 	}
 
 	public void SkipTime()
@@ -843,6 +849,7 @@ public class ProcessingFacilityManager : MonoBehaviour
 			}
 			else
 			{
+				if (!IsBaking) return;
 				ItemList itemList3 = m_WaitItemList[0];
 				if (itemList3 != ItemList.NONE)
 				{
@@ -902,6 +909,7 @@ public class ProcessingFacilityManager : MonoBehaviour
 		ItemList itemList2 = (ItemList)(int)Enum.Parse(typeof(ItemList), base.name);
 		PlayerController.AddExperience(itemList.Param[(int)itemList2].ExperiencePoint * 10);
 		m_BuildingCompletionFlag = false;
+		m_BuildingStartTime = 0L;
 		StartCoroutine(OpenFacility());
 	}
 
@@ -1217,6 +1225,7 @@ public class ProcessingFacilityManager : MonoBehaviour
 
 	public void FinishWorkingCat()
 	{
+		if (IsBaking) return;
 		StopWorking();
 		StopWorkingAnimation();
 		if (m_BaseAnimation != null)
@@ -1267,10 +1276,12 @@ public class ProcessingFacilityManager : MonoBehaviour
 	{
 		m_BackRunFlag = false;
 		StopWorkingCat();
-		if (GetWaitingChara() != null)
-		{
-			GetWaitingChara().EndFacilityWorking();
-		}
+		// The worker may have started another batch during its return animation.
+		if (!IsBaking && GetWaitingChara() != null
+			&& CatController.IsAlreadyWorking(gameObject, out Character worker)
+			&& worker == GetWaitingChara())
+			worker.EndFacilityWorking();
+		m_WaitingChara = null;
 	}
 
 	private void LoopRunBackAnimation()

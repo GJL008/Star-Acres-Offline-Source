@@ -24,7 +24,15 @@ namespace Nyanko
 				jsonLength = json.Length;
 			}
 
-			public void SkipSpace()
+			public int Position { get { return index; } }
+
+            public void RequireProgress(int start)
+            {
+                if (index <= start || index > jsonLength)
+                    throw new FormatException("Truncated game data");
+            }
+
+            public void SkipSpace()
 			{
 				while (index < jsonLength)
 				{
@@ -697,7 +705,10 @@ namespace Nyanko
 						object obj5 = Activator.CreateInstance(type6);
 						while (reader.Peek() != 93)
 						{
-							object obj6 = _Deserialize(type5, reader);
+							int start = reader.Position;
+                        if (reader.Peek() < 0) throw new FormatException("Missing collection terminator");
+                        object obj6 = _Deserialize(type5, reader);
+                        reader.RequireProgress(start);
 							method2.Invoke(obj5, new object[1] { obj6 });
 							reader.SkipSpace();
 							if (reader.Peek() == 44)
@@ -720,7 +731,10 @@ namespace Nyanko
 					object obj7 = Activator.CreateInstance(type7);
 					while (reader.Peek() != 93)
 					{
-						object obj8 = _Deserialize(elementType, reader);
+						int start = reader.Position;
+                        if (reader.Peek() < 0) throw new FormatException("Missing collection terminator");
+                        object obj8 = _Deserialize(elementType, reader);
+                        reader.RequireProgress(start);
 						method3.Invoke(obj7, new object[1] { obj8 });
 						reader.SkipSpace();
 						if (reader.Peek() == 44)
@@ -747,7 +761,10 @@ namespace Nyanko
 					object obj = Activator.CreateInstance(type4);
 					while (reader.Peek() != 125)
 					{
-						object obj2 = _Deserialize(type2, reader);
+						int start = reader.Position;
+                        if (reader.Peek() < 0) throw new FormatException("Missing collection terminator");
+                        object obj2 = _Deserialize(type2, reader);
+                        reader.RequireProgress(start);
 						reader.Skip(1);
 						object obj3 = _Deserialize(type3, reader);
 						method.Invoke(obj, new object[2] { obj2, obj3 });
@@ -769,13 +786,16 @@ namespace Nyanko
 					{
 						value2.Add(fieldInfo.Name, fieldInfo);
 					}
+					cacheType2FiledTable[type] = value2;
 				}
 				reader.Skip(1);
 				reader.SkipSpace();
 				while ((num = reader.Peek()) != 125 && num != -1)
 				{
-					string key = reader.ReadString();
-					num = reader.Read();
+					if (num != 34) throw new FormatException("Invalid field");
+                    string key = reader.ReadString();
+                    reader.SkipSpace();
+                    if (reader.Read() != 58) throw new FormatException("Missing field separator");
 					FieldInfo value3;
 					if (value2.TryGetValue(key, out value3))
 					{
@@ -792,7 +812,7 @@ namespace Nyanko
 					}
 					reader.SkipSpace();
 				}
-				reader.Read();
+				if (reader.Read() != 125) throw new FormatException("Unclosed object");
 				return obj4;
 			}
 			default:
@@ -891,9 +911,15 @@ namespace Nyanko
 		public static T Deserialize<T>(string json) where T : new()
 		{
 			Reader reader = new Reader(json);
-			T result = (T)_Deserialize(typeof(T), reader);
-			cacheType2FiledTable.Clear();
-			return result;
+			try
+            {
+                T result = (T)_Deserialize(typeof(T), reader);
+                reader.SkipSpace();
+                if (typeof(T) == typeof(SaveDataModel) && reader.Position != json.Length)
+                    throw new FormatException("Incomplete or extra save data");
+                return result;
+            }
+            finally { cacheType2FiledTable.Clear(); }
 		}
 	}
 }

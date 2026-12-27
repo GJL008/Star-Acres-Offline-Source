@@ -11,6 +11,9 @@ public class UserModel
 
 	public int money;
 
+	// Older local saves have no balance. Zero is a valid balance after a purchase.
+	public int rubies = -1;
+
 	public int all_use_money;
 
 	public int all_get_money;

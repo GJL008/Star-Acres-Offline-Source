@@ -109,9 +109,20 @@ public class PlayerController : MonoBehaviour
 		return m_UserId;
 	}
 
+	internal static int StartingRubies(int level)
+	{
+		// Include the level rewards already earned on a pre-ruby offline farm.
+		return 10 + Mathf.Clamp(level, 1, 1000) - 1;
+	}
+
 	public static void AddLevel()
 	{
 		sInstance.m_Level++;
+		if (sInstance.m_Ruby < int.MaxValue)
+		{
+			UpdateRuby(sInstance.m_Ruby + 1, false);
+			AutoSave.SaveWhenNextFrame();
+		}
 		Native.TrackPageView("/Level/" + sInstance.m_Level);
 		SetExperience(0);
 		AddLevelItemSet();
@@ -185,13 +196,13 @@ public class PlayerController : MonoBehaviour
 
 	public static bool AddMoney(int addMoney, bool sound = false)
 	{
-		if (addMoney < 0)
-		{
-			AutoSave.SaveWhenNextFrame();
-		}
 		if (!FriendIslandController.In())
 		{
-			return AddMoneyInternal(addMoney, ref sInstance.m_Money, ref sInstance.m_AllUseMoney);
+			bool ok = addMoney >= 0
+				? AddMoneyInternal(addMoney, ref sInstance.m_Money, ref sInstance.m_AllGetMoney)
+				: AddMoneyInternal(addMoney, ref sInstance.m_Money, ref sInstance.m_AllUseMoney);
+			if (ok && addMoney != 0) AutoSave.AfterAction();
+			return ok;
 		}
 		return FriendIslandController.AddMoneyToMyIsland(addMoney);
 	}
@@ -363,11 +374,14 @@ public class PlayerController : MonoBehaviour
 
 	public static bool AddItemCount(ItemList addItemKind, int addItemCount)
 	{
-		if (addItemKind == ItemList.NONE)
+		if ((int)addItemKind < 0 || (int)addItemKind >= sInstance.m_ItemCount.Length
+			|| (long)sInstance.m_ItemCount[(int)addItemKind] + addItemCount < 0
+			|| (long)sInstance.m_ItemCount[(int)addItemKind] + addItemCount > int.MaxValue)
 		{
 			return false;
 		}
 		sInstance.m_ItemCount[(int)addItemKind] += addItemCount;
+		if (addItemCount != 0) AutoSave.AfterAction();
 		if (ShutterNormalManager.sInstance != null)
 		{
 			ShutterNormalManager.sInstance.SetInnerShutter();

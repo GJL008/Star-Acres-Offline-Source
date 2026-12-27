@@ -32,6 +32,8 @@ public static class BuildStarAcres
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel36;
         PlayerSettings.Android.forceInternetPermission = false;
+        PlayerSettings.bundleVersion = "2.0.1-offline.3";
+        PlayerSettings.Android.bundleVersionCode = 40;
         EditorUserBuildSettings.buildAppBundle = false;
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
